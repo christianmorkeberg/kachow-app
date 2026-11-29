@@ -188,8 +188,9 @@ final class ToolRegistry
         $registry->register(new SetListGrouping($connections, $shoppingLists));
         // DMI with automatic Open-Meteo failover (rate limits / non-DK locations).
         $weatherService = new WeatherService($weather, new OpenMeteo());
-        $registry->register(new GetCurrentWeather($weatherService));
-        $registry->register(new GetWeatherForecast($weatherService));
+        // Weather is switched off in the assistant (2026-11-29); the tools and the card code stay, re-register these two to bring it back.
+        // $registry->register(new GetCurrentWeather($weatherService));
+        // $registry->register(new GetWeatherForecast($weatherService));
         $registry->register(new GetKioskSetup(new ApiTokens()));
         $registry->register(new GetPowerPrices(new PowerPrices(new EnergiDataService())));
         $registry->register(new GetWorkHours($workEvents));
