@@ -257,7 +257,7 @@ final class ToolRegistry
         $registry->register(new ListUdlaeg($receipts));
         $registry->register(new AddIncome($income, $bookAudit));
         $registry->register(new UpdateIncome($income, $bookAudit));
-        $registry->register(new GetIncome($income, $books));
+        $registry->register(new GetIncome($income, $books, new EntryAttachments()));
         $registry->register(new MarkInvoicePaid($income, $bookAudit));
         $registry->register(new AddOwnerDraw($ownerDraws, $bookAudit, $books));
         $registry->register(new GetOwnerDraws($ownerDraws, $books));

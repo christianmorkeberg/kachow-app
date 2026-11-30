@@ -143,6 +143,15 @@ check('output VAT total = 3500 (2500 + 1000)', money($cur['vat'] ?? 0) === '3500
 $out = $g['outstanding'][0] ?? [];
 check('outstanding = 12500 (the unpaid kommune one)', money($out['total'] ?? 0) === '12500.00', money($out['total'] ?? 0));
 
+$db->exec("CREATE TABLE entry_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, entity_type TEXT, entity_id INT, file_ref TEXT, mime TEXT, name TEXT, size INT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+$ea = new \App\Data\EntryAttachments($db);
+$ea->add($U, 'income', (int) $invId, 'ref-x', 'application/pdf', 'timesheet-oct.pdf', 10);
+$gf = (new GetIncome($income, null, $ea))->execute(['period' => 'this_year'], $U);
+$byId = [];
+foreach ($gf['items'] as $it) { $byId[$it['id']] = $it; }
+check('get_income lists an invoice\'s extra attachment', ($byId[$invId]['attachments'][0]['name'] ?? '') === 'timesheet-oct.pdf', json_encode($byId[$invId] ?? null));
+check('get_income says whether the invoice has its own file', array_key_exists('has_invoice_file', $byId[$invId] ?? []) && $byId[$invId]['has_invoice_file'] === false);
+
 echo "\n== 4. mark_invoice_paid → outstanding clears ==\n";
 $markPaid = new MarkInvoicePaid($income, $audit);
 $mp = $markPaid->execute(['id' => $invId], $U);

@@ -14,8 +14,25 @@ use App\Tools\GetExpenses;
  */
 final class GetIncome implements Tool
 {
-    public function __construct(private Income $income, private ?\App\Data\Books $books = null)
+    public function __construct(private Income $income, private ?\App\Data\Books $books = null, private ?\App\Data\EntryAttachments $attachments = null)
     {
+    }
+
+    /**
+     * What files hang on an invoice: its own invoice file (file_ref) and any extra attachments (a timesheet, a contract).
+     * Without this the assistant could not see them and answered "nothing is attached" (report #87).
+     *
+     * @return array{has_invoice_file: bool, attachments: list<array{id:int, name:string, mime:string}>}
+     */
+    private function files(int $userId, int $id): array
+    {
+        $row = $this->income->get($userId, $id);
+        $att = $this->attachments?->listFor($userId, 'income', $id) ?? [];
+
+        return [
+            'has_invoice_file' => $row !== null && ($row['file_ref'] ?? null) !== null,
+            'attachments'      => array_map(static fn (array $a): array => ['id' => $a['id'], 'name' => $a['name'], 'mime' => $a['mime']], $att),
+        ];
     }
 
     public function name(): string
@@ -33,7 +50,7 @@ final class GetIncome implements Tool
             . 'income is counted in the TOTALS — unbooked DRAFTS are listed separately under '
             . '"open_drafts" with their ids, because a draft is not revenue until it is booked. If the '
             . 'user means an invoice that is still a draft, correct it with update_income using that id; '
-            . 'never add a second entry for it. This is INCOME, not expenses (that is get_expenses).';
+            . 'never add a second entry for it. Each invoice in "items" says whether it has its own invoice file (has_invoice_file) and lists its extra attachments (attachments: e.g. the timesheet) — ' . 'use that to answer "is there a file / timesheet attached to the invoice"; do not claim nothing is attached without checking it. This is INCOME, not expenses (that is get_expenses).';
     }
 
     public function parameters(): array
@@ -76,7 +93,7 @@ final class GetIncome implements Tool
             'outstanding' => $s['outstanding'],
             'by_customer' => $s['by_customer'],
             'count'       => $s['count'],
-            'items'       => array_map(static fn (array $i): array => [
+            'items'       => array_map(fn (array $i): array => [
                 'id'         => $i['id'],
                 'doc_number' => $i['doc_number'],
                 'customer'   => $i['customer'],
@@ -84,7 +101,7 @@ final class GetIncome implements Tool
                 'total'      => $i['total'],
                 'currency'   => $i['currency'],
                 'paid'       => $i['paid'],
-            ], $s['items']),
+            ] + $this->files($userId, (int) $i['id']), $s['items']),
             'open_drafts' => array_map(static fn (array $i): array => [
                 'id'       => $i['id'],
                 'customer' => $i['customer'],
