@@ -97,9 +97,9 @@ final class NotificationHistory
     public function markReadByUrl(int $userId, string $url): int
     {
         $stmt = $this->db->prepare(
-            'UPDATE notification_history SET read_at = :at WHERE user_id = :u AND url = :url AND read_at IS NULL'
+            'UPDATE notification_history SET read_at = :at WHERE user_id = :u AND (url = :url OR url LIKE :pre) AND read_at IS NULL'
         );
-        $stmt->execute([':at' => gmdate('Y-m-d H:i:s'), ':u' => $userId, ':url' => $url]);
+        $stmt->execute([':at' => gmdate('Y-m-d H:i:s'), ':u' => $userId, ':url' => $url, ':pre' => $url . '&%']);   // also the sheet links (?conv=N&sheet=1…)
 
         return $stmt->rowCount();
     }

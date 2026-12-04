@@ -18,6 +18,29 @@ use App\Notify\Notifier;
  */
 final class NotifyMe implements Tool
 {
+    public const MOODS = ['ok', 'attention', 'idea', 'info'];
+
+    /** The notification's link: opens the sheet (title, text, answer buttons) — not the routine's whole conversation. */
+    public static function sheetUrl(int $conversationId, int $taskId, string $mood, array $buttons): string
+    {
+        $q = ['conv' => $conversationId, 'sheet' => 1, 'task' => $taskId];
+        if (in_array($mood, self::MOODS, true) && $mood !== 'info') {
+            $q['mood'] = $mood;
+        }
+        $clean = [];
+        foreach ($buttons as $b) {
+            $b = trim(str_replace('|', '/', (string) $b));
+            if ($b !== '' && count($clean) < 4) {
+                $clean[] = mb_substr($b, 0, 24);
+            }
+        }
+        if ($clean !== []) {
+            $q['b'] = implode('|', $clean);
+        }
+
+        return '/?' . http_build_query($q, '', '&', PHP_QUERY_RFC3986);
+    }
+
     public function __construct(
         private Notifier $notifier,
         private ScheduledTasks $tasks,
@@ -43,7 +66,10 @@ final class NotifyMe implements Tool
             . 'To ASK the user whether to do something ("the lights are on — turn them off?"), do NOT only write the question: pass `offer` with the '
             . 'exact tool calls to make on a yes (e.g. the home_device_call PUTs that switch each light off, using the ids you just read). The notification '
             . 'then opens a Run / Skip sheet and Run makes those calls — nothing else can act on a "yes" to a notification. Offers may only use '
-            . implode(', ', TaskOffers::TOOLS) . '.';
+            . implode(', ', TaskOffers::TOOLS) . '. '
+            . 'Tapping ANY notification opens a small sheet in the app with the title, the text and your `buttons`: when you ask the user something (which workplace? ok to book it?) '
+            . 'ALWAYS give 2–4 short `buttons` with the likely answers (e.g. "DSB", "DTU", "Not now") — a tap sends that label to the chat as their answer, so the label must make sense as a reply. '
+            . 'Use `mood` so the sheet looks right: "ok" nothing needed, "attention" needs them, "idea" a suggestion, "info" otherwise. Keep the title short and the body to a few lines.';
     }
 
     public function parameters(): array
@@ -55,6 +81,8 @@ final class NotifyMe implements Tool
                 'body'  => ['type' => 'string', 'description' => 'The notification text — what you found. For an offer, the question ("11 lights are on. Turn them off?").'],
                 'offer' => ['type' => 'object', 'description' => 'Optional: what Run does. {"calls":[{"tool":"home_device_call","args":{...}}, ...]} — the exact calls, at most 40.',
                     'properties' => ['calls' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['tool' => ['type' => 'string', 'enum' => TaskOffers::TOOLS], 'args' => ['type' => 'object']], 'required' => ['tool']]]]],
+                'buttons' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional, at most 4 short answer buttons (each up to 24 characters). A tap sends the label to the chat as the user\'s reply, so write them as replies ("DSB", "Yes, book it", "Not now"). Ignored with an offer (that has Run / Skip).'],
+                'mood'    => ['type' => 'string', 'enum' => self::MOODS, 'description' => 'How the sheet looks: ok (all fine), attention (needs the user), idea (a suggestion), info (default).'],
             ],
             'required' => ['title', 'body'],
         ];
@@ -68,7 +96,7 @@ final class NotifyMe implements Tool
             return ['error' => 'Give both a title and body for the notification.'];
         }
 
-        $url     = '/?conv=' . $this->conversationId;
+        $url     = self::sheetUrl($this->conversationId, $this->taskId, (string) ($arguments['mood'] ?? 'info'), is_array($arguments['buttons'] ?? null) ? $arguments['buttons'] : []);
         $offerId = null;
         $note    = null;
         if (isset($arguments['offer'])) {

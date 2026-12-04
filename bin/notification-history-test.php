@@ -124,5 +124,14 @@ $e = $h->list(1)[0];
 check('it is sent, kept in the bell list and links to the card', count($h->list(1, 100)) === $before + 1 && $e['type'] === 'feedback_report'
     && $e['url'] === '/?card=feedback' && str_contains($e['title'], '#7'));
 
+echo "\n== routine notification sheet link ==\n";
+$u = \App\Tools\NotifyMe::sheetUrl(512, 7, 'attention', ['DSB', 'D|TU', '', 'Split…', 'a', 'b', 'c']);
+parse_str((string) parse_url($u, PHP_URL_QUERY), $q);
+check('the link opens the sheet for that conversation and routine', $q['conv'] === '512' && $q['sheet'] === '1' && $q['task'] === '7' && $q['mood'] === 'attention');
+check('buttons: cleaned, | removed, empties dropped, at most 4', $q['b'] === 'DSB|D/TU|Split…|a');
+check('no buttons / plain info mood adds neither', !str_contains(\App\Tools\NotifyMe::sheetUrl(512, 7, 'info', []), 'b=') && !str_contains(\App\Tools\NotifyMe::sheetUrl(512, 7, 'bogus', []), 'mood'));
+$h->add(1, 'scheduled_task', 'Missing workplace', 'x', $u);
+check('opening the conversation also reads its sheet-link notification', $h->markReadByUrl(1, '/?conv=512') === 1);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

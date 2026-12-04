@@ -107,7 +107,8 @@ const UNATTENDED_PREAMBLE = "[Scheduled task — this is an unattended run, nobo
     . "check/notify instruction, don't also send messages, delete anything, or take any "
     . "other action on your own initiative. Earlier messages in this conversation are earlier runs: what they found is out of date, so always check again with your tools "
     . "now — never answer from earlier messages or from memory. If the instruction says to ASK the user whether to do something (\"…if so, ask if they want me to turn them off\"), "
-    . "call notify_me with the question as the body AND `offer` holding the exact tool calls to make on a yes — a plain question in a notification cannot be answered. ";
+    . "call notify_me with the question as the body AND `offer` holding the exact tool calls to make on a yes — a plain question in a notification cannot be answered. "
+    . "If you instead ask a question only the user can answer (which workplace? which option?), pass `buttons` with 2–4 short replies — a tap sends the label to their chat; and set `mood`. ";
 
 /** Appended per task: how the run should report back. */
 const REPORT_QUIET = "Call notify_me only if there's something worth telling the user; "
