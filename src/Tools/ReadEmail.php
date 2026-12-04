@@ -83,6 +83,11 @@ final class ReadEmail implements Tool
             'email'   => $data,
             '_render' => $render,
         ];
+        $links = \App\Support\EmailLinks::extract($msg->bodyHtml);
+        if ($links !== []) {
+            $out['links'] = $links;   // what the buttons / text links point to (the plain body has none)
+            $out['links_note'] = 'These are the links in the email. If the user asks to open / click / follow one (a tracking link, a booking), call fetch_webpage with its url and answer from the page; never invent a link.';
+        }
         if ($msg->attachments !== []) {
             $out['note'] = 'The email card lists the attached files with a download button each — tell the user they can download them there (do not paste links). '
                 . 'To put one on an expense or invoice use attach_email_file.';

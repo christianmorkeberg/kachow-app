@@ -18,6 +18,20 @@ final class WebSearchConsent
     /** The labels the assistant uses on its offer chip; a tap sends exactly this text. */
     public const CHIPS = ['search the web', 'søg på nettet'];
 
+    /**
+     * The user asks to OPEN a link ("click the tracking number, it's a link", "open the link", "følg linket"): that is permission to open the page
+     * (fetch_webpage), though not to search the web.
+     */
+    public static function opensLink(string $message): bool
+    {
+        $m = mb_strtolower(trim($message));
+
+        return $m !== '' && preg_match(
+            '/\b(click|open|follow|visit|check|use|tap)\b.{0,40}\b(link|url|tracking|button|page|site|website)\b|\b(link|tracking number|tracking link)\b.{0,30}\b(click|open|follow|visit)\b|\b(klik|åbn|abn|følg|besøg|tjek)\b.{0,40}\b(link|linket|linkene|url|sporing|track|knap|knappen|siden|hjemmesiden)\b/u',
+            $m
+        ) === 1;
+    }
+
     public static function granted(string $message, string $previousAssistant = ''): bool
     {
         $m = mb_strtolower(trim($message));

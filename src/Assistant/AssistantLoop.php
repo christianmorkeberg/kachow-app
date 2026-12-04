@@ -497,7 +497,7 @@ final class AssistantLoop
         $webAllowed   = WebSearchConsent::granted($userMessage, $previousReply);
         // Opening a page is allowed when the message itself carries the link (pasting it = asking;
         // a website-watch task's instruction holds its URL), or the user approved going online.
-        $fetchAllowed = $webAllowed || WebSafety::hasUrl($userMessage);
+        $fetchAllowed = $webAllowed || WebSafety::hasUrl($userMessage) || WebSearchConsent::opensLink($userMessage);
         $declarations = array_values(array_filter($declarations, static fn (array $d): bool => !WebSafety::isWebTool((string) ($d['name'] ?? ''))));
         foreach ($this->tools->declarations() as $d) {
             $name = (string) ($d['name'] ?? '');

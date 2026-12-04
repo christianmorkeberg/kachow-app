@@ -98,5 +98,14 @@ $down = new WebSearch(new GeminiClient('k', ['m1'], fn () => [500, '{"error":{"m
 $e = $down->execute(['query' => 'x'], 1);
 check('a failing search says so and forbids answering from memory', isset($e['error']) && str_contains($e['error'], 'memory'));
 
+echo "8) opening a link from an email (report #88)\n";
+check('"Click the tracking number, it\'s a link" lets the page be opened', \App\Support\WebSearchConsent::opensLink("Click the tracking number, it's a link"));
+check('"open the link" / "følg linket" / "klik på sporingslinket"', \App\Support\WebSearchConsent::opensLink('open the link in that mail') && \App\Support\WebSearchConsent::opensLink('følg linket') && \App\Support\WebSearchConsent::opensLink('klik på linket i mailen'));
+check('ordinary chat does not', !\App\Support\WebSearchConsent::opensLink('add milk to the shopping list') && !\App\Support\WebSearchConsent::opensLink('what is my link to the calendar'));
+$html = '<p>Hi</p><a href="https://track.example.com/t?id=LX1&amp;x=2"><b>Track your shipment</b></a> <a href="mailto:a@b.c">mail</a> <a href=\'https://x.example/inv\'>Download Invoice</a> <a href="https://track.example.com/t?id=LX1&amp;x=2">again</a> <a href="https://img.example/p"><img alt="Logo" src="l.png"></a>';
+$links = \App\Support\EmailLinks::extract($html);
+check('links: the href is decoded, text kept, mailto and duplicates dropped', count($links) === 3 && $links[0] === ['text' => 'Track your shipment', 'url' => 'https://track.example.com/t?id=LX1&x=2'] && $links[1]['text'] === 'Download Invoice' && $links[2]['text'] === 'Logo', json_encode($links));
+check('no HTML, no links', \App\Support\EmailLinks::extract('') === []);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);
