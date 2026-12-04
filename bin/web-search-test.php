@@ -101,6 +101,7 @@ check('a failing search says so and forbids answering from memory', isset($e['er
 echo "8) opening a link from an email (report #88)\n";
 check('"Click the tracking number, it\'s a link" lets the page be opened', \App\Support\WebSearchConsent::opensLink("Click the tracking number, it's a link"));
 check('"open the link" / "følg linket" / "klik på sporingslinket"', \App\Support\WebSearchConsent::opensLink('open the link in that mail') && \App\Support\WebSearchConsent::opensLink('følg linket') && \App\Support\WebSearchConsent::opensLink('klik på linket i mailen'));
+check('"by opening the link" (report #90) and "ved at åbne linket"', \App\Support\WebSearchConsent::opensLink('please check how far it is by opening the link') && \App\Support\WebSearchConsent::opensLink('tjek det ved at åbne linket') && \App\Support\WebSearchConsent::opensLink('clicking the tracking link'));
 check('ordinary chat does not', !\App\Support\WebSearchConsent::opensLink('add milk to the shopping list') && !\App\Support\WebSearchConsent::opensLink('what is my link to the calendar'));
 $html = '<p>Hi</p><a href="https://track.example.com/t?id=LX1&amp;x=2"><b>Track your shipment</b></a> <a href="mailto:a@b.c">mail</a> <a href=\'https://x.example/inv\'>Download Invoice</a> <a href="https://track.example.com/t?id=LX1&amp;x=2">again</a> <a href="https://img.example/p"><img alt="Logo" src="l.png"></a>';
 $links = \App\Support\EmailLinks::extract($html);

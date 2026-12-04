@@ -27,7 +27,7 @@ final class WebSearchConsent
         $m = mb_strtolower(trim($message));
 
         return $m !== '' && preg_match(
-            '/\b(click|open|follow|visit|check|use|tap)\b.{0,40}\b(link|url|tracking|button|page|site|website)\b|\b(link|tracking number|tracking link)\b.{0,30}\b(click|open|follow|visit)\b|\b(klik|åbn|abn|følg|besøg|tjek)\b.{0,40}\b(link|linket|linkene|url|sporing|track|knap|knappen|siden|hjemmesiden)\b/u',
+            '/\b(click|open|follow|visit|check|use|tap)\w{0,4}\b.{0,40}\b(link|url|tracking|button|page|site|website)\b|\b(link|tracking number|tracking link)\b.{0,30}\b(click|open|follow|visit)\w{0,4}\b|\b(klik|åbn|abn|følg|besøg|tjek)\w{0,4}\b.{0,40}\b(link|linket|linkene|url|sporing|track|knap|knappen|siden|hjemmesiden)\b/u',
             $m
         ) === 1;
     }
