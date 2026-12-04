@@ -65,7 +65,7 @@ final class WebSearchConsent
         if (preg_match('/^(yes|yeah|yep|sure|ok(ay)?|please( do)?|go ahead|do it|ja|jep|jo|gerne|ja tak|det vil jeg gerne|ja gerne)\b[\s.!]*$/u', $m) === 1) {
             $prev = mb_strtolower($previousAssistant);
 
-            return preg_match('/\b(web|online|internet|nettet|internettet|search|søg|google)\b/u', $prev) === 1
+            return preg_match('/\b(web|online|internet|nettet|internettet|search|søg|google|link|links|page|website|linket|linkene|siden)\b/u', $prev) === 1
                 && preg_match('/\?\s*$/u', trim($prev)) === 1;
         }
 

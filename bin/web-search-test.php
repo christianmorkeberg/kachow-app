@@ -42,6 +42,8 @@ echo "3) a bare yes counts ONLY as the answer to an offer\n";
 $offer = 'I am not sure of their opening hours. Want me to search the web?';
 check('yes after an offer', WebSearchConsent::granted('yes', $offer));
 check('ja tak after a Danish offer', WebSearchConsent::granted('ja tak', 'Jeg er ikke sikker. Skal jeg søge på nettet?'));
+check('yes after "Shall I open the tracking link?"', WebSearchConsent::granted('yes', 'Shall I open the tracking link?') && WebSearchConsent::granted('ja', 'Skal jeg åbne linket?'));
+check('yes after an unrelated question about a card does not', !WebSearchConsent::granted('yes', 'Shall I open the Home card?'));
 check('yes with no offer before it', !WebSearchConsent::granted('yes', 'Your lights are on.'));
 check('yes after a statement that is not a question', !WebSearchConsent::granted('yes', 'I searched the web and found nothing.'));
 check('yes with nothing before it', !WebSearchConsent::granted('yes'));

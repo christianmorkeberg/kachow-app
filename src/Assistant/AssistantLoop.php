@@ -543,6 +543,12 @@ final class AssistantLoop
                 . 'query (name, place and what is needed), then answer from its result, naming the sites. If it fails '
                 . 'or finds nothing, say so — never fall back to answering from memory as if it had been looked up.';
         }
+        if (!$webAllowed && !$fetchAllowed && ($runContext === null || $runContext === '')) {
+            // Not "I can't": the assistant CAN open pages and search the web, it just asks first (a "yes" then turns the tools on for that turn, see WebSearchConsent).
+            $system .= "\n\nYou CAN open web pages (a link from an email or the chat) and search the web — you simply need the user's OK first, so the tools are off until they agree. "
+                . 'When a link or the web would answer the request, NEVER say you cannot do it: ask in one short sentence, e.g. "Shall I open the tracking link?" / "Want me to search the web for that?" '
+                . '(for a search you may offer the quick-reply chip "search the web"). A plain yes then lets you do it.';
+        }
         if ($runContext !== null && $runContext !== '') {
             $system .= "\n\n" . $runContext;   // per-run rules (scheduled tasks); never stored in the conversation
         }
