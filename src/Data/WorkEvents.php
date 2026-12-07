@@ -723,8 +723,23 @@ final class WorkEvents
         try {
             // One line per schedule scope (each workplace that has a schedule; the combined one): never summed, work at a place without a schedule is in none of them.
             $lines = [];
-            foreach ((new WorkSchedule($this->db, $this))->balances($userId, null, $place) as $sc) {
-                $lines[] = ['place' => $sc['place'], 'minutes' => $sc['balance']['totals']['balance'], 'label' => WorkSchedule::signed($sc['balance']['totals']['balance']), 'since' => $sc['balance']['from'], 'today' => $sc['balance']['today']];
+            $wsb   = new WorkSchedule($this->db, $this);
+            $todayIso = \App\Support\LocalTime::today();
+            foreach ($wsb->balances($userId, null, $place) as $sc) {
+                $line = ['place' => $sc['place'], 'minutes' => $sc['balance']['totals']['balance'], 'label' => WorkSchedule::signed($sc['balance']['totals']['balance']), 'since' => $sc['balance']['from'], 'today' => $sc['balance']['today']];
+                // This period's own balance (week / month / year): the days of the range that are already counted — from the schedule's start (nothing before it) up to and including
+                // today (never the days still to come) — worked + days off − target. Not for a single day (that is the "today" part above).
+                $pf = max($fromIso, $sc['balance']['from']);
+                $pt = min($toIso, $todayIso);
+                if ($fromIso !== $toIso && $pf <= $pt) {
+                    $x = ['worked' => 0, 'credited' => 0, 'target' => 0];
+                    foreach ($wsb->dayTable($userId, $pf, $pt, $sc['place'], $sc['place'] === null) as $v) {
+                        $x['worked'] += $v['worked']; $x['credited'] += $v['credited']; $x['target'] += $v['target'];
+                    }
+                    $pb = $x['worked'] + $x['credited'] - $x['target'];
+                    $line['period'] = ['minutes' => $pb, 'label' => WorkSchedule::signed($pb), 'from' => $pf, 'to' => $pt];
+                }
+                $lines[] = $line;
             }
             if ($lines !== []) {
                 $card['balances'] = $lines;

@@ -107,6 +107,12 @@ echo "8) the work card carries the balance\n";
 $card = $events->overview(1, ['period' => 'today']);
 check('overview has a balance line per scope once a schedule exists', isset($card['balances'][0]['label']) && preg_match('/^[+−]\d+h \d{2}m$/u', $card['balances'][0]['label']) === 1 && $card['balances'][0]['since'] === '2026-11-02', json_encode($card['balances'] ?? null));
 check('a user without a schedule gets none', !isset($events->overview(2, ['period' => 'today'])['balances']));
+$nov = $events->overview(1, ['date' => '2026-11-01', 'to' => '2026-11-30', 'bucket' => 'day']);
+$pn  = $nov['balances'][0]['period'] ?? null;
+check('a month range carries its own balance: from the schedule start (not before), to the range end', $pn !== null && $pn['from'] === '2026-11-02' && $pn['to'] === '2026-11-30' && preg_match('/^[+−]\d+h \d{2}m$/u', $pn['label']) === 1, json_encode($pn));
+check('a single day has no period balance (that is the "today" part)', !isset($card['balances'][0]['period']));
+$all = $events->overview(1, ['date' => '2026-11-02', 'to' => '2026-12-31', 'bucket' => 'day']);
+check('a range from the start up to today (or later) has the running balance as its period balance', isset($all['balances'][0]['period']) && $all['balances'][0]['period']['minutes'] === $all['balances'][0]['minutes'], json_encode([$all['balances'][0]['period'] ?? null, $all['balances'][0]['minutes'] ?? null]));
 
 echo "9) report #84: long float digits must not break the stored hours\n";
 ini_set('serialize_precision', '17');
