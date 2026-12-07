@@ -144,6 +144,51 @@ final class WorkEvents
         return (int) $this->db->lastInsertId();
     }
 
+    /** Sets one punch's workplace ('' / null = none). A punch the location clock made counts as fixed by hand for its day. */
+    public function setLocation(int $userId, int $eventId, ?string $place): bool
+    {
+        $row = $this->rawRow($userId, $eventId);
+        if ($row === null) {
+            return false;
+        }
+        $loc = $place !== null ? mb_substr(trim($place), 0, 64) : null;
+        $loc = $loc === '' ? null : $loc;
+        if ($row['source'] === self::SOURCE_LOCATION) {
+            $this->markManualDay($userId, $this->toLocal($row['occurred_at'])->format('Y-m-d'));
+        }
+        $st = $this->db->prepare('UPDATE work_events SET location = :l WHERE id = :id AND user_id = :u');
+        $st->execute([':l' => $loc, ':id' => $eventId, ':u' => $userId]);
+
+        return true;
+    }
+
+    /**
+     * Moves a whole session (its clock-in and clock-out) to another workplace — "that was DTU Risø" — for the card's tap-to-assign.
+     * Returns the change-log rows (the punches as they were) or null when the session isn't this user's.
+     *
+     * @return list<array<string,mixed>>|null
+     */
+    public function setSessionPlace(int $userId, int $inId, ?int $outId, ?string $place): ?array
+    {
+        $s = $this->sessionOf($userId, $inId);
+        if ($s === null || ($outId !== null && $s['out_id'] !== $outId)) {
+            return null;
+        }
+        $before = [];
+        foreach ([$s['in_id'], $s['out_id']] as $id) {
+            if ($id === null) {
+                continue;
+            }
+            $r = $this->rawRow($userId, (int) $id);
+            if ($r !== null) {
+                $before[] = $r;
+                $this->setLocation($userId, (int) $id, $place);
+            }
+        }
+
+        return $before;
+    }
+
     /** Moves one punch to another UTC time (a correction, not a new punch). A punch the location clock made counts as fixed by hand for its day. */
     public function moveEvent(int $userId, int $eventId, string $newUtc): bool
     {
@@ -559,6 +604,8 @@ final class WorkEvents
                 ? array_map(static fn (array $p): array => ['place' => $p['place'], 'total' => $p['total'], 'minutes' => $p['minutes']], $places)
                 : [],
             'sessions'    => array_map(static fn (array $s): array => [
+                'in_id'    => $s['in_id'],
+                'out_id'   => $s['out_id'],
                 'day'      => $s['day'],
                 'date'     => $s['date'],
                 'place'    => $s['place'],
@@ -571,6 +618,7 @@ final class WorkEvents
             'needs_fix'   => array_map(static fn (array $f): array => [
                 'day' => $f['day'], 'in' => $f['in'], 'place' => $f['place'],
             ], $needsFix),
+            'known_places' => $this->knownPlaces($userId),   // what the card offers when a session's workplace is set by tapping it
         ];
 
         return [

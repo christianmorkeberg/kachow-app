@@ -75,6 +75,7 @@ final class RestoreChange implements Tool
         } else {
             foreach ($rows as $r) {
                 $this->events->moveEvent($userId, (int) $r['id'], (string) $r['occurred_at']);
+                $this->events->setLocation($userId, (int) $r['id'], $r['location'] ?? null);   // a workplace change is undone the same way
             }
             $added = (int) (($c['after']['added_out_id'] ?? 0));
             if ($added > 0) {
