@@ -314,6 +314,8 @@ final class PlugPower
             'title'     => 'Plug power · ' . $win['label'],
             'period'    => in_array($period, ['yesterday', 'week', 'month'], true) ? $period : 'today',
             'bucket'    => $win['bucket'],
+            'from'      => $win['from']->format('Y-m-d'),   // first and last LOCAL day of the period, for the card's date line
+            'to'        => $win['to']->modify('-1 second')->format('Y-m-d'),
             'plugs'     => $cards,
             'total_kwh' => round($totalKwh, 3),
             'total_cost' => $costKnown && $cards !== [] ? round($totalCost, 2) : null,
