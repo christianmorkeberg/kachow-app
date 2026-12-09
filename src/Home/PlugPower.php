@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Home;
 
-use App\Data\Database;
+use App\Database;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
