@@ -88,7 +88,7 @@ check('latest watts + on state', $a !== null && $a['watts'] === 100.0 && $a['on'
 
 // The script: reads the meter, names itself by device id, no arrow functions / template strings.
 $js = PlugScript::code('https://example.com/', 'TOKEN123');
-check('script carries the hook url + token and reads the switch status', str_contains($js, 'https://example.com/api/plug-hook.php?t=TOKEN123') && str_contains($js, 'Shelly.call("Switch.GetStatus", { id: 0 }') && str_contains($js, 'getDeviceInfo().id'));
+check('script carries the hook url + token and reads the switch status', str_contains($js, 'https://example.com/api/plug-hook.php?t=TOKEN123') && str_contains($js, 'Shelly.call("Shelly.GetStatus"') && str_contains($js, 'getDeviceInfo().id'));
 check('script is mJS-safe (no =>, no backticks) and uses Shelly.call for HTTP', !str_contains($js, '=>') && !str_contains($js, '`') && str_contains($js, 'Shelly.call("HTTP.GET"') && !str_contains($js, ' HTTP.GET('));
 
 echo "\n{$pass} passed, {$fail} failed\n";
