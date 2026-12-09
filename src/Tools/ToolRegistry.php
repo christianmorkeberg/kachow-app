@@ -193,6 +193,10 @@ final class ToolRegistry
         // $registry->register(new GetWeatherForecast($weatherService));
         $registry->register(new GetKioskSetup(new ApiTokens()));
         $registry->register(new GetPowerPrices(new PowerPrices(new EnergiDataService())));
+        $plugPower = new \App\Home\PlugPower();
+        $registry->register(new GetPlugPower($plugPower, new PowerPrices(new EnergiDataService())));
+        $registry->register(new NamePlug($plugPower));
+        $registry->register(new GetPlugScript($apiTokens));
         $registry->register(new GetWorkHours($workEvents));
         $registry->register(new GetWorkSummary($workEvents));
         $registry->register(new ShowChart());
