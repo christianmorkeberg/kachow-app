@@ -44,8 +44,21 @@ final class GetPlugPower implements Tool
     {
         $period = in_array($arguments['period'] ?? '', ['today', 'yesterday', 'week', 'month'], true) ? (string) $arguments['period'] : 'today';
         $priceFor = $this->prices === null ? null : function (\DateTimeImmutable $from, \DateTimeImmutable $to): array {
+            // Energi Data Service now and then times out: one more try before the cost is given up (and the failure is logged, not swallowed).
+            for ($try = 1; ; $try++) {
+                try {
+                    $res = $this->prices->hours($from, $to);
+                    break;
+                } catch (\Throwable $e) {
+                    if ($try >= 2) {
+                        error_log('get_plug_power: prices unavailable: ' . $e->getMessage());
+                        throw $e;
+                    }
+                    usleep(400000);
+                }
+            }
             $map = [];
-            foreach ($this->prices->hours($from, $to)['hours'] as $h) {
+            foreach ($res['hours'] as $h) {
                 $map[(int) $h['ts']] = (float) $h['total'];
             }
 
