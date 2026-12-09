@@ -19,7 +19,7 @@ final class PlugScript
 // Kachow: reports this plug's power use to the server once a minute. Private: it contains your token — do not share or paste it anywhere public.
 let HOOK = "{$hook}";
 let SSL = "ca.pem";   // if the console says the TLS check failed, change this to "*" (no certificate check)
-let EVERY_MS = 60000;
+let EVERY_MS = 10000;   // every 10 s: the card is live; the server keeps a row only when the power changed or a minute has passed
 let ID = Shelly.getDeviceInfo().id;
 let busy = false;
 

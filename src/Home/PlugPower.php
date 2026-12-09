@@ -19,6 +19,8 @@ final class PlugPower
     public const TZ = 'Europe/Copenhagen';
     /** Longest gap (seconds) a power reading is assumed to hold for when integrating watts. */
     private const MAX_GAP = 900;
+    /** A steady plug keeps one history row per this many seconds. */
+    private const KEEP_EVERY = 55;
 
     private PDO $db;
 
@@ -54,6 +56,20 @@ final class PlugPower
         }
         $ts = $atTs !== null && $atTs > 1_000_000_000 && $atTs <= time() + 300 ? $atTs : time();
         try {
+            // The plug reports every ~10 s so the card can be live; the history keeps a row only when the power moved (more than 5 W / 5 %), the plug was switched,
+            // or a minute has passed since the last kept one. kWh come from the plug's own counter, so nothing is lost by not keeping every report.
+            $last = $this->db->prepare('SELECT recorded_at, watts, is_on FROM plug_readings WHERE user_id = :u AND plug = :p ORDER BY recorded_at DESC LIMIT 1');
+            $last->execute([':u' => $userId, ':p' => $plug]);
+            $prev = $last->fetch();
+            if ($prev !== false) {
+                $age  = $ts - (new DateTimeImmutable((string) $prev['recorded_at'], new DateTimeZone('UTC')))->getTimestamp();
+                $pw   = (float) $prev['watts'];
+                $same = $on === null || $prev['is_on'] === null || (bool) $prev['is_on'] === $on;
+                if ($age >= 0 && $age < self::KEEP_EVERY && $same && abs($watts - $pw) <= max(5.0, 0.05 * $pw)) {
+                    return ['ok' => true, 'kept' => false];
+                }
+            }
+
             $this->db->prepare('INSERT INTO plug_readings (user_id, plug, recorded_at, watts, total_wh, is_on, voltage) VALUES (:u, :p, :t, :w, :wh, :on, :v)')->execute([
                 ':u' => $userId, ':p' => $plug, ':t' => gmdate('Y-m-d H:i:s', $ts), ':w' => round($watts, 2), ':wh' => $totalWh,
                 ':on' => $on === null ? null : (int) $on, ':v' => $voltage,

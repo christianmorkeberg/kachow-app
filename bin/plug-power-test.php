@@ -37,6 +37,15 @@ for ($i = 0; $i <= 8; $i++) {
 $pp->record(1, 'plug-bbbb', 200, null, true, null, $t0);
 $pp->record(1, 'plug-bbbb', 200, null, true, null, $t0 + 1800);
 $pp->record(1, 'plug-bbbb', 200, null, true, null, $t0 + 1800 + 7200);
+// Steady reports every 10 s are not all kept: one row a minute, but a real change is kept at once.
+$base = (new DateTimeImmutable('2026-11-20 06:00:00', new DateTimeZone('UTC')))->getTimestamp();
+$kept = 0;
+for ($i = 0; $i < 18; $i++) { if (($pp->record(1, 'plug-eeee', 100 + ($i % 2), 1000 + $i, true, null, $base + 10 * $i)['kept'] ?? true) !== false) { $kept++; } }
+check('18 steady reports over 3 min keep 3 rows (at 0, 60 and 120 s)', $kept === 3 && (int) $db->query("SELECT COUNT(*) FROM plug_readings WHERE plug = 'plug-eeee'")->fetchColumn() === 3, (string) $kept);
+check('a jump in power is kept at once', ($pp->record(1, 'plug-eeee', 900, 1100, true, null, $base + 10 * 18 + 5)['kept'] ?? true) !== false);
+check('switching off is kept at once', ($pp->record(1, 'plug-eeee', 0, 1101, false, null, $base + 10 * 18 + 10)['kept'] ?? true) !== false);
+$db->exec("DELETE FROM plug_readings WHERE plug = 'plug-eeee'");
+
 // Another user's plug never shows.
 $pp->record(2, 'plug-cccc', 500, null, true, null, $t0);
 
