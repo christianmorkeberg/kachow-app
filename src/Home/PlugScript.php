@@ -38,6 +38,7 @@ function report() {
       busy = false;
       if (ec2 !== 0 || !r) { print("kachow: send failed", ec2, em2); }
       else if (r.code !== 200) { print("kachow: the server answered", r.code); }
+      else { print("kachow: sent", sw.apower, "W - the server answered 200"); }
     });
   });
 }
