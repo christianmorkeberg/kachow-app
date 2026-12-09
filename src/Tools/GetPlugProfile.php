@@ -39,6 +39,7 @@ final class GetPlugProfile implements Tool
             'properties' => [
                 'plug' => ['type' => 'string', 'description' => 'One plug: its name or the end of its id. Omit for all.'],
                 'days' => ['type' => 'integer', 'description' => 'How many days back to look, 7–90 (default 30).'],
+                'finish_by' => ['type' => 'string', 'description' => 'A deadline for planning: the run must be DONE by then — "HH:MM" (next time that is on the clock) or "YYYY-MM-DD HH:MM", local. Gives the cheapest start that makes it.'],
             ],
         ];
     }
@@ -72,7 +73,24 @@ final class GetPlugProfile implements Tool
                 $prices = [];
             }
         }
-        $card = PlugProfile::card($use, $by, $prices, $now, $days);
+        $finishBy = null;
+        $fbRaw = trim((string) ($arguments['finish_by'] ?? ''));
+        if ($fbRaw !== '') {
+            $tz  = new \DateTimeZone(PlugPower::TZ);
+            $nowL = new \DateTimeImmutable('@' . $now);
+            $nowL = $nowL->setTimezone($tz);
+            if (preg_match('/^(\d{1,2})[:.](\d{2})$/', $fbRaw, $m) === 1) {
+                $t = $nowL->setTime((int) $m[1], (int) $m[2]);
+                $finishBy = ($t <= $nowL ? $t->modify('+1 day') : $t)->getTimestamp();
+            } else {
+                $d = \DateTimeImmutable::createFromFormat('!Y-m-d H:i', str_replace('T', ' ', $fbRaw), $tz);
+                if ($d === false) {
+                    return ['error' => 'finish_by must be "HH:MM" or "YYYY-MM-DD HH:MM".'];
+                }
+                $finishBy = $d->getTimestamp();
+            }
+        }
+        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy);
         if ($card['plugs'] === []) {
             return ['plugs' => [], 'note' => 'No appliance runs found in the last ' . $days . ' days yet (a run = at least 10 minutes above 15 W; a plug that is always on, like a freezer, has none).', '_render' => $card];
         }
@@ -83,6 +101,9 @@ final class GetPlugProfile implements Tool
                 'name' => $c['label'], 'runs' => $c['runs'], 'typical_minutes' => $c['typical_min'], 'typical_kwh' => $c['kwh'], 'median_run_kwh' => $c['kwh_median'], 'peak_w' => $c['peak_w'],
                 'cost_if_started_now_kr' => $c['now_cost'],
                 'cheapest_start' => $c['best'] === null ? null : ['at' => $c['best']['at'], 'cost_kr' => $c['best']['cost'], 'saving_vs_now_pct' => $c['best']['saving_pct']],
+                'plan_for_deadline' => $c['plan'] === null ? null : ($c['plan']['start'] === null
+                    ? ['finish_by' => $c['plan']['finish_by'], 'result' => 'no start fits: the run would reach past the published prices or the deadline is too soon']
+                    : ['finish_by' => $c['plan']['finish_by'], 'start_at' => $c['plan']['start']['at'], 'ends' => $c['plan']['start']['ends'], 'cost_kr' => $c['plan']['start']['cost'], 'saving_vs_now_pct' => $c['plan']['start']['saving_pct']]),
             ], $card['plugs']),
             'note' => 'Costs use the all-in hourly price incl. VAT for the published hours (up to about tomorrow evening); starts whose run reaches unpublished prices are left out. Few runs = a rough profile.',
             '_render' => $card,

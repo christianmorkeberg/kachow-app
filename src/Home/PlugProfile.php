@@ -176,7 +176,48 @@ final class PlugProfile
     }
 
     /**
-     * The card: per plug that has runs in the period, its typical profile, its runs, and what a run costs now / at each hour ahead.
+     * The cost of one run by start time on a 15-minute grid (the first point is "now"), as [ts, cost] pairs.
+     *
+     * @param array{bucket_min:int, curve:list<array{m:int,w:float}>} $profile
+     * @param array<int,float> $prices
+     *
+     * @return list<array{ts:int, cost:float}>
+     */
+    public static function costCurve(array $profile, array $prices, int $now, int $horizonHours = 36): array
+    {
+        $starts = [$now];
+        for ($t = (int) (floor($now / 900) * 900) + 900; $t <= $now + $horizonHours * 3600; $t += 900) {
+            $starts[] = $t;
+        }
+
+        return self::startCosts($profile, $prices, $starts);
+    }
+
+    /**
+     * The cheapest start from a cost curve; with a deadline only starts whose run ends by it (earliest wins a tie). Null when nothing fits.
+     *
+     * @param list<array{ts:int, cost:float}> $costs
+     *
+     * @return array{ts:int, cost:float}|null
+     */
+    public static function bestStart(array $costs, int $runSeconds, ?int $finishBy = null): ?array
+    {
+        $best = null;
+        foreach ($costs as $c) {
+            if ($finishBy !== null && $c['ts'] + $runSeconds > $finishBy) {
+                continue;
+            }
+            if ($best === null || $c['cost'] < $best['cost'] - 0.004) {
+                $best = $c;
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * The card: per plug that has runs in the period, its typical profile, its runs, and what a run costs if it starts now or at any quarter hour ahead (the curve), with
+     * the cheapest start (before `$finishBy` when the user has a deadline).
      *
      * @param list<array{plug:string,label:string}> $plugs
      * @param array<string, list<array{ts:int, watts:float, wh:?float}>> $readingsByPlug
@@ -184,14 +225,10 @@ final class PlugProfile
      *
      * @return array<string,mixed>
      */
-    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, string $tz = 'Europe/Copenhagen'): array
+    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, string $tz = 'Europe/Copenhagen'): array
     {
         $zone = new DateTimeZone($tz);
-        // Candidate starts: now, then each whole hour ahead up to a day and a half.
-        $starts = [$now];
-        for ($t = (int) (floor($now / 3600) * 3600) + 3600; $t <= $now + 36 * 3600; $t += 3600) {
-            $starts[] = $t;
-        }
+        $at   = static fn (int $ts, string $f): string => (new DateTimeImmutable('@' . $ts))->setTimezone($zone)->format($f);
         $cards = [];
         foreach ($plugs as $p) {
             $runs = self::runs($readingsByPlug[$p['plug']] ?? []);
@@ -199,18 +236,13 @@ final class PlugProfile
             if ($prof === null) {
                 continue;
             }
-            $costs = $prices === [] ? [] : self::startCosts($prof, $prices, $starts);
-            $nowCost = null;
-            $best = null;
-            foreach ($costs as $c) {
-                if ($c['ts'] === $now) {
-                    $nowCost = $c['cost'];
-                }
-                if ($best === null || $c['cost'] < $best['cost']) {
-                    $best = $c;
-                }
-            }
-            $recent = array_slice(array_reverse($runs), 0, 6);
+            $costs   = $prices === [] ? [] : self::costCurve($prof, $prices, $now);
+            $runSec  = $prof['typical_min'] * 60;
+            $nowCost = $costs !== [] && $costs[0]['ts'] === $now ? $costs[0]['cost'] : null;
+            $best    = self::bestStart($costs, $runSec);
+            $plan    = $finishBy === null ? null : self::bestStart($costs, $runSec, $finishBy);
+            $saving  = static fn (?array $b): ?int => $b !== null && $nowCost !== null && $nowCost > 0 ? (int) round(100 * ($nowCost - $b['cost']) / $nowCost) : null;
+            $recent  = array_slice(array_reverse($runs), 0, 6);
             $cards[] = [
                 'plug'        => $p['plug'],
                 'label'       => $p['label'],
@@ -222,23 +254,26 @@ final class PlugProfile
                 'peak_w'      => $prof['peak'],
                 'curve'       => $prof['curve'],
                 'now_cost'    => $nowCost,
-                'starts'      => array_map(static fn (array $c): array => [
-                    'ts' => $c['ts'], 'label' => $c['ts'] === $now ? 'now' : (new DateTimeImmutable('@' . $c['ts']))->setTimezone($zone)->format('H'), 'cost' => $c['cost'],
-                ], $costs),
-                'best'        => $best === null ? null : ['ts' => $best['ts'], 'at' => (new DateTimeImmutable('@' . $best['ts']))->setTimezone($zone)->format('D H:i'), 'cost' => $best['cost'],
-                    'saving_pct' => $nowCost !== null && $nowCost > 0 ? (int) round(100 * ($nowCost - $best['cost']) / $nowCost) : null],
+                // The cost of starting at each quarter hour ahead: [unix ts, kr] pairs, for the curve.
+                'cost_curve'  => array_map(static fn (array $c): array => [$c['ts'], $c['cost']], $costs),
+                'best'        => $best === null ? null : ['ts' => $best['ts'], 'at' => $at($best['ts'], 'D H:i'), 'cost' => $best['cost'], 'saving_pct' => $saving($best)],
+                'plan'        => $finishBy === null ? null : [
+                    'finish_by' => $at($finishBy, 'D H:i'),
+                    'start'     => $plan === null ? null : ['ts' => $plan['ts'], 'at' => $at($plan['ts'], 'D H:i'), 'cost' => $plan['cost'], 'saving_pct' => $saving($plan), 'ends' => $at($plan['ts'] + $runSec, 'H:i')],
+                ],
                 'recent'      => array_map(static fn (array $r): array => [
-                    'at' => (new DateTimeImmutable('@' . $r['start']))->setTimezone($zone)->format('D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']),
+                    'at' => $at($r['start'], 'D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']),
                 ], $recent),
             ];
         }
         usort($cards, static fn (array $a, array $b): int => $b['runs'] <=> $a['runs']);
 
         return [
-            'kind'  => 'plug_profile',
-            'title' => 'Appliance profiles',
-            'days'  => $days,
-            'plugs' => $cards,
+            'kind'      => 'plug_profile',
+            'title'     => 'Appliance profiles',
+            'days'      => $days,
+            'now'       => $now,
+            'plugs'     => $cards,
             'prices_ok' => $prices !== [],
         ];
     }

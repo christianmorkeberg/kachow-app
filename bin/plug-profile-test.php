@@ -83,9 +83,20 @@ $card = PlugProfile::card($plugs, ['p1' => $all, 'p2' => steady($t0, 600, 32.0)]
 check('card: only the dryer (freezer has no runs)', count($card['plugs']) === 1 && $card['plugs'][0]['label'] === 'Dryer' && $card['plugs'][0]['runs'] === 3);
 $d = $card['plugs'][0];
 check('card: best start is in the cheap window, with a saving', $d['best'] !== null && $d['best']['cost'] < $d['now_cost'] && $d['best']['saving_pct'] > 50 && $d['best']['ts'] >= $base + 3 * 3600 && $d['best']['ts'] <= $base + 5 * 3600, json_encode($d['best']));
-check('card: first start is "now"', $d['starts'][0]['label'] === 'now');
+check('card: cost curve on a 15 min grid starting at now', $d['cost_curve'][0][0] === $base + 600 && $d['cost_curve'][1][0] === $base + 900 && $d['cost_curve'][2][0] === $base + 1800);
 $np = PlugProfile::card($plugs, ['p1' => $all], [], $base, 30);
-check('no prices: profile still there, no costs', $np['prices_ok'] === false && $np['plugs'][0]['now_cost'] === null && $np['plugs'][0]['starts'] === [] && $np['plugs'][0]['curve'] !== []);
+check('no prices: profile still there, no costs', $np['prices_ok'] === false && $np['plugs'][0]['now_cost'] === null && $np['plugs'][0]['cost_curve'] === [] && $np['plugs'][0]['curve'] !== []);
+
+// 8) Planning with a deadline: cheap hours are +3..+5 h; the run takes ~61 min.
+$costsAll = PlugProfile::costCurve($prof, $prices, $base + 600);
+$runSec = $prof['typical_min'] * 60;
+$free = PlugProfile::bestStart($costsAll, $runSec);
+check('no deadline: cheapest start is inside the cheap window (03:00..05:00 after base)', $free !== null && $free['ts'] >= $base + 3 * 3600 && $free['ts'] <= $base + 5 * 3600);
+$dl = PlugProfile::bestStart($costsAll, $runSec, $base + 2 * 3600 + 1800);
+check('a deadline before the cheap window: the best start still ends by it', $dl !== null && $dl['ts'] + $runSec <= $base + 2 * 3600 + 1800 && $dl['cost'] >= $free['cost']);
+check('a deadline too soon for any start: null', PlugProfile::bestStart($costsAll, $runSec, $base + 700) === null);
+$cardDl = PlugProfile::card($plugs, ['p1' => $all], $prices, $base + 600, 30, $base + 8 * 3600);
+check('card with finish_by carries a plan with a start before the deadline', $cardDl['plugs'][0]['plan']['start'] !== null && $cardDl['plugs'][0]['plan']['start']['ts'] + $runSec <= $base + 8 * 3600);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
