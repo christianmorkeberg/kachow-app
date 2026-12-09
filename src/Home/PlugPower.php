@@ -127,6 +127,29 @@ final class PlugPower
         return count($hits) === 1 ? $hits[0]['plug'] : null;
     }
 
+    /**
+     * The kept readings of one plug in [fromTs, toTs], oldest first (the history keeps a row on every change in power and one a minute while steady).
+     *
+     * @return list<array{ts:int, watts:float, wh:?float}>
+     */
+    public function readings(int $userId, string $plug, int $fromTs, int $toTs): array
+    {
+        try {
+            $st = $this->db->prepare('SELECT recorded_at, watts, total_wh FROM plug_readings WHERE user_id = :u AND plug = :p AND recorded_at >= :f AND recorded_at <= :t ORDER BY recorded_at');
+            $st->execute([':u' => $userId, ':p' => $plug, ':f' => gmdate('Y-m-d H:i:s', $fromTs), ':t' => gmdate('Y-m-d H:i:s', $toTs)]);
+            $rows = $st->fetchAll();
+        } catch (\Throwable) {
+            return [];
+        }
+        $utc = new DateTimeZone('UTC');
+
+        return array_map(static fn (array $r): array => [
+            'ts' => (new DateTimeImmutable((string) $r['recorded_at'], $utc))->getTimestamp(),
+            'watts' => (float) $r['watts'],
+            'wh' => $r['total_wh'] !== null ? (float) $r['total_wh'] : null,
+        ], $rows);
+    }
+
     /** Every plug that has reported, newest first by name: id, name, latest watts, on/off and how long ago. @return list<array<string,mixed>> */
     public function plugs(int $userId): array
     {

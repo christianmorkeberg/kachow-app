@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+/** Appliance profiles from plug readings: run detection, the average profile, the cost of starting at each hour. Pure; no database. php bin/plug-profile-test.php */
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use App\Home\PlugProfile;
+
+$pass = 0; $fail = 0;
+function check(string $label, bool $ok, string $detail = ''): void
+{
+    global $pass, $fail;
+    if ($ok) { $pass++; echo "  ✓ {$label}\n"; } else { $fail++; echo "  ✗ {$label}" . ($detail !== '' ? "  ({$detail})" : '') . "\n"; }
+}
+
+/** Readings one a minute from $t0: $watts for $min minutes. */
+function steady(int $t0, int $min, float $watts, ?float $wh0 = null): array
+{
+    $out = [];
+    for ($i = 0; $i <= $min; $i++) {
+        $out[] = ['ts' => $t0 + $i * 60, 'watts' => $watts, 'wh' => $wh0 === null ? null : $wh0 + $watts * $i / 60];
+    }
+    return $out;
+}
+
+$t0 = 1_800_000_000;   // a whole hour (divisible by 3600)
+
+// 1) A 60-minute run at 1000 W with standby either side.
+$r = array_merge([['ts' => $t0 - 600, 'watts' => 2.0, 'wh' => null]], steady($t0, 60, 1000.0), [['ts' => $t0 + 3660, 'watts' => 2.0, 'wh' => null]]);
+$runs = PlugProfile::runs($r);
+check('one run found: ~60 min, ~1.0 kWh, peak 1000 W', count($runs) === 1 && abs($runs[0]['minutes'] - 61) <= 1 && abs($runs[0]['kwh'] - 1.0) < 0.05 && $runs[0]['peak'] === 1000.0, json_encode(array_map(fn ($x) => [$x['minutes'], $x['kwh']], $runs)));
+
+// 2) Standby only, a short blip, and an always-on load are not runs.
+check('standby (2 W) is no run', PlugProfile::runs(steady($t0, 120, 2.0)) === []);
+check('a 5-minute blip is no run', PlugProfile::runs(array_merge(steady($t0, 5, 500.0), [['ts' => $t0 + 400, 'watts' => 0.0, 'wh' => null]])) === []);
+check('an always-on load (10 h at 32 W) is no run', PlugProfile::runs(steady($t0, 600, 32.0)) === []);
+
+// 3) A 5-minute pause (heater cycling) stays inside the run; a 20-minute pause splits it in two.
+$pause5  = array_merge(steady($t0, 30, 800.0), steady($t0 + 30 * 60 + 300, 30, 800.0));
+check('a 5 min dip stays ONE run', count(PlugProfile::runs($pause5)) === 1);
+$pause20 = array_merge(steady($t0, 30, 800.0), [['ts' => $t0 + 31 * 60, 'watts' => 1.0, 'wh' => null]], steady($t0 + 31 * 60 + 1200, 30, 800.0));
+check('a 20 min pause makes TWO runs', count(PlugProfile::runs($pause20)) === 2);
+
+// 4) Energy from the plug's own counter when it has both ends (here 2 kWh worth of counter for a 1000 W / 60 min run: counter wins).
+$withCounter = steady($t0, 60, 1000.0, 5000.0);
+$withCounter[60]['wh'] = 7000.0;
+$rc = PlugProfile::runs($withCounter);
+check('counter energy beats the watts sum', count($rc) === 1 && abs($rc[0]['kwh'] - 2.0) < 0.001, (string) ($rc[0]['kwh'] ?? 'none'));
+
+// 5) A profile: three runs, 60/60/90 min. Typical = median 60; first 30 min at 2000 W, then 500 W.
+$mk = static function (int $start, int $min): array {
+    $rd = [];
+    for ($i = 0; $i <= $min; $i++) { $rd[] = ['ts' => $start + $i * 60, 'watts' => $i < 30 ? 2000.0 : 500.0, 'wh' => null]; }
+    $rd[] = ['ts' => $start + ($min + 1) * 60, 'watts' => 0.0, 'wh' => null];
+    return $rd;
+};
+$all = array_merge($mk($t0, 60), $mk($t0 + 86400, 60), $mk($t0 + 2 * 86400, 90));
+$runs3 = PlugProfile::runs($all);
+check('three runs', count($runs3) === 3);
+$prof = PlugProfile::profile($runs3);
+check('typical length is the median (61 min)', $prof !== null && $prof['typical_min'] >= 60 && $prof['typical_min'] <= 62, (string) ($prof['typical_min'] ?? 'null'));
+$c = $prof['curve'];
+check('curve: high at the start (~2000 W), low later (~500 W)', $c[0]['w'] > 1900 && end($c)['w'] < 600, json_encode([$c[0]['w'], end($c)['w']]));
+check('curve is bucketed to at most ~80 points', count($c) <= 82 && count($c) >= 40);
+
+// 6) Cost by start hour: cheap hours at +3h. Profile of ~1 kWh over 61 min.
+$base = $t0;
+$prices = [];
+for ($h = 0; $h < 48; $h++) { $prices[$base + $h * 3600] = ($h >= 3 && $h <= 5) ? 1.0 : 3.0; }
+$starts = [$base + 600];
+for ($h = 1; $h <= 8; $h++) { $starts[] = $base + $h * 3600; }
+$costs = PlugProfile::startCosts($prof, $prices, $starts);
+$byTs = [];
+foreach ($costs as $x) { $byTs[$x['ts']] = $x['cost']; }
+check('starting at a cheap hour costs a third of the dear one', isset($byTs[$base + 3 * 3600], $byTs[$base + 1 * 3600]) && $byTs[$base + 3 * 3600] < $byTs[$base + 1 * 3600] / 2.5, json_encode($byTs));
+check('a start whose run reaches an unpriced hour is left out', PlugProfile::startCosts($prof, [$base => 2.0], [$base]) === [] || count(PlugProfile::startCosts($prof, [$base => 2.0], [$base + 3000])) === 0);
+
+// 7) The card: cheapest start, saving vs now, no runs = plug left out, no prices = no costs.
+$plugs = [['plug' => 'p1', 'label' => 'Dryer'], ['plug' => 'p2', 'label' => 'Freezer']];
+$card = PlugProfile::card($plugs, ['p1' => $all, 'p2' => steady($t0, 600, 32.0)], $prices, $base + 600, 30);
+check('card: only the dryer (freezer has no runs)', count($card['plugs']) === 1 && $card['plugs'][0]['label'] === 'Dryer' && $card['plugs'][0]['runs'] === 3);
+$d = $card['plugs'][0];
+check('card: best start is in the cheap window, with a saving', $d['best'] !== null && $d['best']['cost'] < $d['now_cost'] && $d['best']['saving_pct'] > 50 && $d['best']['ts'] >= $base + 3 * 3600 && $d['best']['ts'] <= $base + 5 * 3600, json_encode($d['best']));
+check('card: first start is "now"', $d['starts'][0]['label'] === 'now');
+$np = PlugProfile::card($plugs, ['p1' => $all], [], $base, 30);
+check('no prices: profile still there, no costs', $np['prices_ok'] === false && $np['plugs'][0]['now_cost'] === null && $np['plugs'][0]['starts'] === [] && $np['plugs'][0]['curve'] !== []);
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);

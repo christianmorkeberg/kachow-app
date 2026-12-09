@@ -173,7 +173,7 @@ final class UserSettings
             'label'       => 'Start cards',
             'description' => 'Which cards the app shows on the start screen and keeps one tap away in the card rail (desktop): a comma-separated '
                 . 'list, the FIRST one opens at start. Allowed: work_hours (today\'s hours), work_week (last week), work_log, location (today\'s '
-                . 'route and places), calendar (this month), cycle, books, moms, cash, pl (profit & loss), mileage, scheduled_tasks, feedback (reports, developer only), recruiter (recruiter links and facts, owner only), dev_ideas (the ideas list), home (lights and thermostats), reminders, lists, weather, places, inbox, timer, train, training_program, progression, loan_pack, power_prices, plug_power, settings, appearance. '
+                . 'route and places), calendar (this month), cycle, books, moms, cash, pl (profit & loss), mileage, scheduled_tasks, feedback (reports, developer only), recruiter (recruiter links and facts, owner only), dev_ideas (the ideas list), home (lights and thermostats), reminders, lists, weather, places, inbox, timer, train, training_program, progression, loan_pack, power_prices, plug_power, plug_profile, settings, appearance. '
                 . 'Empty = the default rail. When the user wants to SET / CHOOSE their start cards, do not ask them to type names: call get_settings with show_card=true and card="home_cards" (a picker card opens, and NOT the personality card).',
         ],
         // Radiator thermostats (Shelly BLU TRV): a name for each valve's id on the gateway.
@@ -499,7 +499,7 @@ final class UserSettings
     public const HOME_CARD_KEYS = [
         'work_hours', 'work_week', 'work_log', 'calendar', 'reminders', 'lists', 'weather', 'location', 'places', 'inbox', 'cycle', 'timer',
         'train', 'training_program', 'progression', 'books', 'moms', 'cash', 'pl', 'mileage', 'loan_pack', 'scheduled_tasks', 'home',
-        'power_prices', 'plug_power', 'settings', 'appearance', 'feedback', 'recruiter', 'dev_ideas',
+        'power_prices', 'plug_power', 'plug_profile', 'settings', 'appearance', 'feedback', 'recruiter', 'dev_ideas',
     ];
 
     /** The start-cards card: which cards are chosen (in order); the card lets the user pick and order them. @return array<string, mixed> */

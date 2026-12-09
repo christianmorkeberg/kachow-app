@@ -40,47 +40,10 @@ final class GetPlugPower implements Tool
         ];
     }
 
-    /**
-     * kr/kWh by UTC hour for [from, to). The open card re-reads every few seconds, so the prices (3 calls to Energi Data Service) are kept for 10 minutes in a
-     * temp file — refetched sooner when the cached ones stop short of the hour being asked about. One retry on a timeout; a failure is logged.
-     *
-     * @return array<int,float>
-     */
-    private function priceMap(\DateTimeImmutable $from, \DateTimeImmutable $to): array
-    {
-        $file = sys_get_temp_dir() . '/kachow-plug-prices-' . md5($from->format('c')) . '.json';
-        $needTs = (int) (floor($to->getTimestamp() / 3600) * 3600);
-        $cached = is_file($file) && time() - (int) filemtime($file) < 600 ? json_decode((string) file_get_contents($file), true) : null;
-        if (is_array($cached) && $cached !== [] && max(array_map('intval', array_keys($cached))) >= $needTs) {
-            return array_map('floatval', array_combine(array_map('intval', array_keys($cached)), array_values($cached)));
-        }
-        for ($try = 1; ; $try++) {
-            try {
-                $res = $this->prices->hours($from, $to);
-                break;
-            } catch (\Throwable $e) {
-                if ($try >= 2) {
-                    error_log('get_plug_power: prices unavailable: ' . $e->getMessage());
-                    throw $e;
-                }
-                usleep(400000);
-            }
-        }
-        $map = [];
-        foreach ($res['hours'] as $h) {
-            $map[(int) $h['ts']] = (float) $h['total'];
-        }
-        if ($map !== []) {
-            @file_put_contents($file, json_encode($map), LOCK_EX);
-        }
-
-        return $map;
-    }
-
     public function execute(array $arguments, int $userId): array
     {
         $period = in_array($arguments['period'] ?? '', ['today', 'yesterday', 'week', 'month'], true) ? (string) $arguments['period'] : 'today';
-        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => $this->priceMap($from, $to);
+        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => \App\Home\PlugPrices::map($this->prices, $from, $to);
         $card = $this->plugs->card($userId, $period, $priceFor);
         if (($arguments['plug'] ?? '') !== '' && $card['plugs'] !== []) {
             $key = PlugPower::match($card['plugs'], (string) $arguments['plug']);
