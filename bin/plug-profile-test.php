@@ -81,11 +81,12 @@ check('a start whose run reaches an unpriced hour is left out', PlugProfile::sta
 $plugs = [['plug' => 'p1', 'label' => 'Dryer'], ['plug' => 'p2', 'label' => 'Freezer']];
 $card = PlugProfile::card($plugs, ['p1' => $all, 'p2' => steady($t0, 600, 32.0)], $prices, $base + 600, 30);
 check('card: only the dryer (freezer has no runs)', count($card['plugs']) === 1 && $card['plugs'][0]['label'] === 'Dryer' && $card['plugs'][0]['runs'] === 3);
-$d = $card['plugs'][0];
+$d = $card['plugs'][0]['programmes'][0];
+check('three runs stay ONE programme (fewer than 4 to split)', count($card['plugs'][0]['programmes']) === 1 && $d['label'] === 'All runs');
 check('card: best start is in the cheap window, with a saving', $d['best'] !== null && $d['best']['cost'] < $d['now_cost'] && $d['best']['saving_pct'] > 50 && $d['best']['ts'] >= $base + 3 * 3600 && $d['best']['ts'] <= $base + 5 * 3600, json_encode($d['best']));
 check('card: cost curve on a 15 min grid starting at now', $d['cost_curve'][0][0] === $base + 600 && $d['cost_curve'][1][0] === $base + 900 && $d['cost_curve'][2][0] === $base + 1800);
 $np = PlugProfile::card($plugs, ['p1' => $all], [], $base, 30);
-check('no prices: profile still there, no costs', $np['prices_ok'] === false && $np['plugs'][0]['now_cost'] === null && $np['plugs'][0]['cost_curve'] === [] && $np['plugs'][0]['curve'] !== []);
+check('no prices: profile still there, no costs', $np['prices_ok'] === false && $np['plugs'][0]['programmes'][0]['now_cost'] === null && $np['plugs'][0]['programmes'][0]['cost_curve'] === [] && $np['plugs'][0]['programmes'][0]['curve'] !== []);
 
 // 8) Planning with a deadline: cheap hours are +3..+5 h; the run takes ~61 min.
 $costsAll = PlugProfile::costCurve($prof, $prices, $base + 600);
@@ -96,7 +97,33 @@ $dl = PlugProfile::bestStart($costsAll, $runSec, $base + 2 * 3600 + 1800);
 check('a deadline before the cheap window: the best start still ends by it', $dl !== null && $dl['ts'] + $runSec <= $base + 2 * 3600 + 1800 && $dl['cost'] >= $free['cost']);
 check('a deadline too soon for any start: null', PlugProfile::bestStart($costsAll, $runSec, $base + 700) === null);
 $cardDl = PlugProfile::card($plugs, ['p1' => $all], $prices, $base + 600, 30, $base + 8 * 3600);
-check('card with finish_by carries a plan with a start before the deadline', $cardDl['plugs'][0]['plan']['start'] !== null && $cardDl['plugs'][0]['plan']['start']['ts'] + $runSec <= $base + 8 * 3600);
+check('card with finish_by carries a plan with a start before the deadline', $cardDl['plugs'][0]['programmes'][0]['plan']['start'] !== null && $cardDl['plugs'][0]['programmes'][0]['plan']['start']['ts'] + $runSec <= $base + 8 * 3600);
+
+// 9) Programmes: long (90 min, 2 kWh-ish) and short (30 min) runs split once there are enough runs; singletons pool as "Other runs".
+$mk2 = static function (int $start, int $min, float $w): array {
+    $rd = [];
+    for ($i = 0; $i <= $min; $i++) { $rd[] = ['ts' => $start + $i * 60, 'watts' => $w, 'wh' => null]; }
+    $rd[] = ['ts' => $start + ($min + 1) * 60, 'watts' => 0.0, 'wh' => null];
+    return $rd;
+};
+$mixed = [];
+foreach ([[0, 90], [1, 30], [2, 91], [3, 31], [4, 89], [5, 30]] as [$d0, $m]) { $mixed = array_merge($mixed, $mk2($t0 + $d0 * 86400, $m, 1000.0)); }
+$mruns = PlugProfile::runs($mixed);
+$groups = PlugProfile::programmes($mruns);
+check('six runs of two lengths: two programmes of 3', count($groups) === 2 && count($groups[0]['runs']) === 3 && count($groups[1]['runs']) === 3 && !$groups[0]['other'], json_encode(array_map(static fn ($g) => count($g['runs']), $groups)));
+$mixed2 = array_merge($mixed, $mk2($t0 + 6 * 86400, 200, 1000.0));
+$g2 = PlugProfile::programmes(PlugProfile::runs($mixed2));
+check('a lone odd run pools as Other runs', count($g2) === 3 && $g2[count($g2) - 1]['other'] === true && count($g2[count($g2) - 1]['runs']) === 1);
+check('two runs are never split', count(PlugProfile::programmes(PlugProfile::runs(array_merge($mk2($t0, 90, 1000.0), $mk2($t0 + 86400, 30, 1000.0))))) === 1);
+$ps = PlugProfile::plugProgrammes($mruns, [], $prices, $base, null);
+check('programmes are labelled Programme 1 / 2, longest-energy first or by size', count($ps) === 2 && $ps[0]['label'] === 'Programme 1' && $ps[1]['label'] === 'Programme 2');
+$longMin = max($ps[0]['typical_min'], $ps[1]['typical_min']);
+$saved = [['name' => 'Cotton', 'minutes' => $longMin, 'kwh' => $ps[0]['typical_min'] === $longMin ? $ps[0]['kwh_median'] : $ps[1]['kwh_median']]];
+$ps2 = PlugProfile::plugProgrammes($mruns, $saved, $prices, $base, null);
+$named = array_values(array_filter($ps2, static fn ($g) => $g['name'] === 'Cotton'));
+check('a saved name sticks to the matching programme only', count($named) === 1 && $named[0]['typical_min'] === $longMin && count(array_filter($ps2, static fn ($g) => $g['name'] !== null)) === 1);
+check('savedName: no match when far away', PlugProfile::savedName(['minutes' => 10, 'kwh' => 0.1], $saved, []) === null);
+check('savedName: a name is given out once', PlugProfile::savedName(['minutes' => $longMin, 'kwh' => $saved[0]['kwh']], $saved, [0]) === null);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

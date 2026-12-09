@@ -127,6 +127,59 @@ final class PlugPower
         return count($hits) === 1 ? $hits[0]['plug'] : null;
     }
 
+    /** Saved programme names of every plug: plug => [{name, minutes, kwh}]. Empty when the table is missing. @return array<string, list<array{name:string, minutes:int, kwh:float}>> */
+    public function programmeNames(int $userId): array
+    {
+        try {
+            $st = $this->db->prepare('SELECT plug, name, minutes, kwh FROM plug_programmes WHERE user_id = :u ORDER BY id');
+            $st->execute([':u' => $userId]);
+            $out = [];
+            foreach ($st->fetchAll() as $r) {
+                $out[(string) $r['plug']][] = ['name' => (string) $r['name'], 'minutes' => (int) $r['minutes'], 'kwh' => (float) $r['kwh']];
+            }
+
+            return $out;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Names a programme by its typical length and energy: replaces the saved programme of that plug nearest to it (the same one, renamed), else adds one. An empty name
+     * removes it. Returns false when the table is missing.
+     */
+    public function saveProgrammeName(int $userId, string $plug, string $name, int $minutes, float $kwh): bool
+    {
+        $name = mb_substr(trim($name), 0, 60);
+        try {
+            $st = $this->db->prepare('SELECT id, minutes, kwh FROM plug_programmes WHERE user_id = :u AND plug = :p');
+            $st->execute([':u' => $userId, ':p' => $plug]);
+            $near = null;
+            foreach ($st->fetchAll() as $r) {
+                $d = max(abs($minutes - (int) $r['minutes']) / max(1, max($minutes, (int) $r['minutes'])), abs($kwh - (float) $r['kwh']) / max(0.001, max($kwh, (float) $r['kwh'])));
+                if ($d <= PlugProfile::SAME_PROGRAMME * 1.5 && ($near === null || $d < $near['d'])) {
+                    $near = ['id' => (int) $r['id'], 'd' => $d];
+                }
+            }
+            if ($near !== null) {
+                if ($name === '') {
+                    return $this->db->prepare('DELETE FROM plug_programmes WHERE id = :id AND user_id = :u')->execute([':id' => $near['id'], ':u' => $userId]);
+                }
+
+                return $this->db->prepare('UPDATE plug_programmes SET name = :n, minutes = :m, kwh = :k WHERE id = :id AND user_id = :u')
+                    ->execute([':n' => $name, ':m' => $minutes, ':k' => $kwh, ':id' => $near['id'], ':u' => $userId]);
+            }
+            if ($name === '') {
+                return true;
+            }
+
+            return $this->db->prepare('INSERT INTO plug_programmes (user_id, plug, name, minutes, kwh) VALUES (:u, :p, :n, :m, :k)')
+                ->execute([':u' => $userId, ':p' => $plug, ':n' => $name, ':m' => $minutes, ':k' => $kwh]);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /**
      * The kept readings of one plug in [fromTs, toTs], oldest first (the history keeps a row on every change in power and one a minute while steady).
      *

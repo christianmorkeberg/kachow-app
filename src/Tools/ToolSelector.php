@@ -91,7 +91,7 @@ final class ToolSelector
         ],
         // Electricity price per kWh (spot + tariffs), cheapest hours for the dishwasher / washer.
         'power' => [
-            'get_power_prices', 'get_plug_power', 'get_plug_profile', 'name_plug', 'get_plug_script',
+            'get_power_prices', 'get_plug_power', 'get_plug_profile', 'name_plug', 'name_programme', 'get_plug_script',
         ],
         // The full-screen wall display: its sign-in link.
         'kiosk' => [
@@ -273,7 +273,7 @@ final class ToolSelector
             'kiosk', 'wall display', 'wall screen', 'wall tablet', 'vægdisplay', 'væg-display', 'skærm på væggen', 'tablet på væggen',
         ],
         'power' => [
-            'electricity', 'power price', 'power cost', 'smart plug', 'plug', 'plugs', 'power profile', 'run profile', 'per run', 'white goods', 'appliance', 'consumption', 'watt', 'watts', 'forbrug', 'stikkontakt', 'spot price', 'spotprice', 'kwh', 'tariff', 'cheapest hour',
+            'electricity', 'power price', 'power cost', 'smart plug', 'plug', 'plugs', 'power profile', 'run profile', 'programme', 'program of the', 'cheapest time to run', 'per run', 'white goods', 'appliance', 'consumption', 'watt', 'watts', 'forbrug', 'stikkontakt', 'spot price', 'spotprice', 'kwh', 'tariff', 'cheapest hour',
             'cheapest time', 'cheapest when', 'cheap power', 'dishwasher', 'washing machine', 'tumble dryer', 'charge the car',
             // Danish
             'elpris', 'strøm', 'spotpris', 'kilowatt', 'tarif', 'billigste time', 'billigste tid', 'billig strøm', 'opvasker',

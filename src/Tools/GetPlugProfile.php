@@ -29,7 +29,7 @@ final class GetPlugProfile implements Tool
         return 'The typical power profile of the user\'s appliances on smart plugs (tumble dryer, washing machine, dishwasher …): how long a run lasts, its energy (kWh), its peak and the curve over time, '
             . 'averaged over the runs seen — and what one run costs if it starts now or at each hour ahead with the hourly electricity price, and the cheapest start. Use for "what does the dryer use per run", '
             . '"when is the cheapest time to run the washer", "how much would I save by waiting". `plug` narrows to one (its name); `days` how far back to look (default 30). '
-            . 'Needs a few runs per appliance to mean much; say how many runs it is based on. Always-on plugs (freezer) have no runs and are left out.';
+            . 'Each appliance is split into PROGRAMMES (runs of similar length and energy, e.g. a long and a short dryer run), called "Programme 1, 2 …" until the user names them (name_programme); the answer lists them separately. Needs a few runs per appliance to mean much; say how many runs it is based on. Always-on plugs (freezer) have no runs and are left out.';
     }
 
     public function parameters(): array
@@ -90,21 +90,29 @@ final class GetPlugProfile implements Tool
                 $finishBy = $d->getTimestamp();
             }
         }
-        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy);
+        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId));
         if ($card['plugs'] === []) {
             return ['plugs' => [], 'note' => 'No appliance runs found in the last ' . $days . ' days yet (a run = at least 10 minutes above 15 W; a plug that is always on, like a freezer, has none).', '_render' => $card];
         }
 
+        $out = [];
+        foreach ($card['plugs'] as $c) {
+            foreach ($c['programmes'] as $g) {
+                $out[] = [
+                    'appliance' => $c['label'], 'programme' => $g['label'], 'programme_number' => $g['n'], 'named' => $g['name'] !== null, 'runs' => $g['runs'],
+                    'typical_minutes' => $g['typical_min'], 'typical_kwh' => $g['kwh'], 'median_run_kwh' => $g['kwh_median'], 'peak_w' => $g['peak_w'],
+                    'cost_if_started_now_kr' => $g['now_cost'],
+                    'cheapest_start' => $g['best'] === null ? null : ['at' => $g['best']['at'], 'cost_kr' => $g['best']['cost'], 'saving_vs_now_pct' => $g['best']['saving_pct']],
+                    'plan_for_deadline' => $g['plan'] === null ? null : ($g['plan']['start'] === null
+                        ? ['finish_by' => $g['plan']['finish_by'], 'result' => 'no start fits: the run would reach past the published prices or the deadline is too soon']
+                        : ['finish_by' => $g['plan']['finish_by'], 'start_at' => $g['plan']['start']['at'], 'ends' => $g['plan']['start']['ends'], 'cost_kr' => $g['plan']['start']['cost'], 'saving_vs_now_pct' => $g['plan']['start']['saving_pct']]),
+                ];
+            }
+        }
+
         return [
             'based_on_days' => $days,
-            'plugs' => array_map(static fn (array $c): array => [
-                'name' => $c['label'], 'runs' => $c['runs'], 'typical_minutes' => $c['typical_min'], 'typical_kwh' => $c['kwh'], 'median_run_kwh' => $c['kwh_median'], 'peak_w' => $c['peak_w'],
-                'cost_if_started_now_kr' => $c['now_cost'],
-                'cheapest_start' => $c['best'] === null ? null : ['at' => $c['best']['at'], 'cost_kr' => $c['best']['cost'], 'saving_vs_now_pct' => $c['best']['saving_pct']],
-                'plan_for_deadline' => $c['plan'] === null ? null : ($c['plan']['start'] === null
-                    ? ['finish_by' => $c['plan']['finish_by'], 'result' => 'no start fits: the run would reach past the published prices or the deadline is too soon']
-                    : ['finish_by' => $c['plan']['finish_by'], 'start_at' => $c['plan']['start']['at'], 'ends' => $c['plan']['start']['ends'], 'cost_kr' => $c['plan']['start']['cost'], 'saving_vs_now_pct' => $c['plan']['start']['saving_pct']]),
-            ], $card['plugs']),
+            'programmes' => $out,
             'note' => 'Costs use the all-in hourly price incl. VAT for the published hours (up to about tomorrow evening); starts whose run reaches unpublished prices are left out. Few runs = a rough profile.',
             '_render' => $card,
         ];

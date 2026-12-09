@@ -215,26 +215,129 @@ final class PlugProfile
         return $best;
     }
 
+    /** How different two runs are: the larger of the relative differences in length and energy (0 = same, 1 = very different). */
+    private static function dist(array $a, array $b): float
+    {
+        $rel = static fn (float $x, float $y): float => max($x, $y) > 0 ? abs($x - $y) / max($x, $y) : 0.0;
+
+        return max($rel((float) $a['minutes'], (float) $b['minutes']), $rel((float) $a['kwh'], (float) $b['kwh']));
+    }
+
+    /** Runs closer than this (in length and energy) belong to one programme. */
+    public const SAME_PROGRAMME = 0.22;
+    /** Below this many runs a plug is not split into programmes at all. */
+    public const MIN_RUNS_TO_SPLIT = 4;
+
     /**
-     * The card: per plug that has runs in the period, its typical profile, its runs, and what a run costs if it starts now or at any quarter hour ahead (the curve), with
-     * the cheapest start (before `$finishBy` when the user has a deadline).
+     * Groups a plug's runs into PROGRAMMES — the cotton run, the eco run … — by how long they last and how much energy they use (single linkage: a run joins a group when it
+     * is close to any run in it). Groups of one are pooled as "other". With fewer than MIN_RUNS_TO_SPLIT runs, or when nothing groups, it is one programme of all runs.
      *
-     * @param list<array{plug:string,label:string}> $plugs
-     * @param array<string, list<array{ts:int, watts:float, wh:?float}>> $readingsByPlug
+     * @param list<array<string,mixed>> $runs
+     *
+     * @return list<array{runs:list<array<string,mixed>>, other:bool}> biggest group first
+     */
+    public static function programmes(array $runs): array
+    {
+        $n = count($runs);
+        if ($n < self::MIN_RUNS_TO_SPLIT) {
+            return $n === 0 ? [] : [['runs' => $runs, 'other' => false]];
+        }
+        $parent = range(0, $n - 1);
+        $find = static function (int $x) use (&$parent): int {
+            while ($parent[$x] !== $x) {
+                $parent[$x] = $parent[$parent[$x]];
+                $x = $parent[$x];
+            }
+
+            return $x;
+        };
+        for ($i = 0; $i < $n; $i++) {
+            for ($j = $i + 1; $j < $n; $j++) {
+                if (self::dist($runs[$i], $runs[$j]) <= self::SAME_PROGRAMME) {
+                    $parent[$find($i)] = $find($j);
+                }
+            }
+        }
+        $groups = [];
+        foreach ($runs as $i => $r) {
+            $groups[$find($i)][] = $r;
+        }
+        $real = [];
+        $other = [];
+        foreach ($groups as $g) {
+            if (count($g) >= 2) {
+                $real[] = ['runs' => $g, 'other' => false];
+            } else {
+                $other[] = $g[0];
+            }
+        }
+        if ($real === []) {
+            return [['runs' => $runs, 'other' => false]];
+        }
+        usort($real, static fn (array $a, array $b): int => count($b['runs']) <=> count($a['runs']));
+        if ($other !== []) {
+            $real[] = ['runs' => $other, 'other' => true];
+        }
+
+        return $real;
+    }
+
+    /**
+     * The stored name for a group: the saved programme nearest in length and energy to the group's medians (within SAME_PROGRAMME·1.5), each saved name used once.
+     *
+     * @param array{minutes:int, kwh:float} $centre
+     * @param list<array{name:string, minutes:int, kwh:float}> $saved
+     * @param list<int> $taken indexes of saved names already given out
+     *
+     * @return array{name:string, index:int}|null
+     */
+    public static function savedName(array $centre, array $saved, array $taken): ?array
+    {
+        $best = null;
+        foreach ($saved as $i => $sv) {
+            if (in_array($i, $taken, true)) {
+                continue;
+            }
+            $d = self::dist($centre, ['minutes' => $sv['minutes'], 'kwh' => $sv['kwh']]);
+            if ($d <= self::SAME_PROGRAMME * 1.5 && ($best === null || $d < $best['d'])) {
+                $best = ['name' => $sv['name'], 'index' => $i, 'd' => $d];
+            }
+        }
+
+        return $best === null ? null : ['name' => $best['name'], 'index' => $best['index']];
+    }
+
+    /**
+     * The programmes of one plug with their profile, names and everything the card / planner shows: [{n, name, label, other, runs, typical_min, … cost_curve, best, plan, recent}].
+     *
+     * @param list<array<string,mixed>> $runs
+     * @param list<array{name:string, minutes:int, kwh:float}> $saved
      * @param array<int,float> $prices
      *
-     * @return array<string,mixed>
+     * @return list<array<string,mixed>>
      */
-    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, string $tz = 'Europe/Copenhagen'): array
+    public static function plugProgrammes(array $runs, array $saved, array $prices, int $now, ?int $finishBy, string $tz = 'Europe/Copenhagen'): array
     {
         $zone = new DateTimeZone($tz);
         $at   = static fn (int $ts, string $f): string => (new DateTimeImmutable('@' . $ts))->setTimezone($zone)->format($f);
-        $cards = [];
-        foreach ($plugs as $p) {
-            $runs = self::runs($readingsByPlug[$p['plug']] ?? []);
-            $prof = self::profile($runs);
+        $out   = [];
+        $taken = [];
+        $n     = 0;
+        $groups = self::programmes($runs);
+        $single = count($groups) === 1 && !$groups[0]['other'];
+        foreach ($groups as $g) {
+            $prof = self::profile($g['runs']);
             if ($prof === null) {
                 continue;
+            }
+            $n++;
+            $name = null;
+            if (!$g['other']) {
+                $hit = self::savedName(['minutes' => $prof['typical_min'], 'kwh' => $prof['kwh_median']], $saved, $taken);
+                if ($hit !== null) {
+                    $name = $hit['name'];
+                    $taken[] = $hit['index'];
+                }
             }
             $costs   = $prices === [] ? [] : self::costCurve($prof, $prices, $now);
             $runSec  = $prof['typical_min'] * 60;
@@ -242,11 +345,13 @@ final class PlugProfile
             $best    = self::bestStart($costs, $runSec);
             $plan    = $finishBy === null ? null : self::bestStart($costs, $runSec, $finishBy);
             $saving  = static fn (?array $b): ?int => $b !== null && $nowCost !== null && $nowCost > 0 ? (int) round(100 * ($nowCost - $b['cost']) / $nowCost) : null;
-            $recent  = array_slice(array_reverse($runs), 0, 6);
-            $cards[] = [
-                'plug'        => $p['plug'],
-                'label'       => $p['label'],
-                'runs'        => count($runs),
+            $recent  = array_slice(array_reverse($g['runs']), 0, 6);
+            $out[] = [
+                'n'           => $n,
+                'name'        => $name,
+                'label'       => $name ?? ($g['other'] ? 'Other runs' : ($single ? 'All runs' : 'Programme ' . $n)),
+                'other'       => $g['other'],
+                'runs'        => count($g['runs']),
                 'typical_min' => $prof['typical_min'],
                 'bucket_min'  => $prof['bucket_min'],
                 'kwh'         => $prof['kwh'],
@@ -254,7 +359,6 @@ final class PlugProfile
                 'peak_w'      => $prof['peak'],
                 'curve'       => $prof['curve'],
                 'now_cost'    => $nowCost,
-                // The cost of starting at each quarter hour ahead: [unix ts, kr] pairs, for the curve.
                 'cost_curve'  => array_map(static fn (array $c): array => [$c['ts'], $c['cost']], $costs),
                 'best'        => $best === null ? null : ['ts' => $best['ts'], 'at' => $at($best['ts'], 'D H:i'), 'cost' => $best['cost'], 'saving_pct' => $saving($best)],
                 'plan'        => $finishBy === null ? null : [
@@ -265,6 +369,31 @@ final class PlugProfile
                     'at' => $at($r['start'], 'D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']),
                 ], $recent),
             ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The card: per plug that has runs, its programmes (each with profile, cost-by-start curve, cheapest start, plan before a deadline).
+     *
+     * @param list<array{plug:string,label:string}> $plugs
+     * @param array<string, list<array{ts:int, watts:float, wh:?float}>> $readingsByPlug
+     * @param array<int,float> $prices
+     * @param array<string, list<array{name:string, minutes:int, kwh:float}>> $names saved programme names by plug
+     *
+     * @return array<string,mixed>
+     */
+    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, array $names = [], string $tz = 'Europe/Copenhagen'): array
+    {
+        $cards = [];
+        foreach ($plugs as $p) {
+            $runs = self::runs($readingsByPlug[$p['plug']] ?? []);
+            $progs = self::plugProgrammes($runs, $names[$p['plug']] ?? [], $prices, $now, $finishBy, $tz);
+            if ($progs === []) {
+                continue;
+            }
+            $cards[] = ['plug' => $p['plug'], 'label' => $p['label'], 'runs' => count($runs), 'programmes' => $progs];
         }
         usort($cards, static fn (array $a, array $b): int => $b['runs'] <=> $a['runs']);
 
