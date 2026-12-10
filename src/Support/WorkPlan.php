@@ -105,14 +105,14 @@ final class WorkPlan
     }
 
     /**
-     * The plan of a workplace WITHOUT a target, from calendar work days: planned = days in [from, to] × HOURS_PER_DAY. Nothing to be behind on, so no balance.
+     * The plan of a workplace WITHOUT a target, from calendar work days: planned = the days from tomorrow to the end of the period × HOURS_PER_DAY. Nothing to be behind on.
      *
      * @param array<string, list<string>> $daysByPlace from workdays()
      * @param array<string, int> $workedByPlace minutes worked in the period
      *
      * @return list<array<string, mixed>>
      */
-    public static function fromCalendar(array $daysByPlace, array $workedByPlace, string $from, string $to, float $perDay = self::HOURS_PER_DAY): array
+    public static function fromCalendar(array $daysByPlace, array $workedByPlace, string $from, string $to, string $today, float $perDay = self::HOURS_PER_DAY): array
     {
         $out = [];
         foreach ($daysByPlace as $place => $dates) {
@@ -120,26 +120,29 @@ final class WorkPlan
             if ($in === []) {
                 continue;
             }
-            $out[] = self::entry($place, 'calendar', null, (int) round(count($in) * $perDay * 60), null, (int) ($workedByPlace[$place] ?? 0), 0);
+            $ahead = count(array_filter($in, static fn (string $d): bool => $d > $today));
+            $out[] = self::entry($place, 'calendar', null, null, (int) ($workedByPlace[$place] ?? 0), 0, null, (int) round($ahead * $perDay * 60));
         }
 
         return $out;
     }
 
     /**
-     * One workplace's line. `target` = what the period asks (a schedule; null without one), `planned` = what is lined up (worked + days off + calendar days to come; null
-     * when unknown), `expected` = the target up to today. `balance` = worked + credited − expected (behind NOW); `projected` = planned − target (will the plan reach it).
+     * One workplace's line. `target` = what the period asks (a schedule; null without one); `worked` so far; `paidOff` = target hours of the days paid off; `planned` = hours
+     * scheduled from tomorrow (null when unknown); `total` = worked + paid off + planned; `projected` = total − target (does the plan reach the target); `expected` = the
+     * target up to today and `balance` = worked + paid off so far − expected (behind NOW).
      *
      * @return array<string, mixed>
      */
-    public static function entry(string $place, string $source, ?int $target, ?int $planned, ?int $expected, int $worked, int $credited, ?int $creditedAll = null, ?int $remaining = null): array
+    public static function entry(string $place, string $source, ?int $target, ?int $expected, int $worked, int $credited, ?int $paidOff = null, ?int $planned = null): array
     {
         $balance   = $expected !== null ? $worked + $credited - $expected : null;
-        $projected = $target !== null && $planned !== null ? $planned - $target : null;
+        $total     = $planned !== null ? $worked + (int) $paidOff + $planned : null;
+        $projected = $target !== null && $total !== null ? $total - $target : null;
 
-        return ['place' => $place, 'source' => $source, 'target' => $target, 'planned' => $planned, 'expected' => $expected, 'worked' => $worked, 'credited' => $credited,
+        return ['place' => $place, 'source' => $source, 'target' => $target, 'expected' => $expected, 'worked' => $worked, 'credited' => $credited, 'paid_off' => $paidOff,
+            'planned' => $planned, 'total' => $total,
             'balance' => $balance, 'label' => $balance !== null ? WorkSchedule::signed($balance) : null,
-            'credited_all' => $creditedAll, 'remaining' => $remaining,
             'projected' => $projected, 'projected_label' => $projected !== null ? WorkSchedule::signed($projected) : null];
     }
 
@@ -170,13 +173,13 @@ final class WorkPlan
                 $r = null;
             }
             if ($r !== null) {
-                $out[] = self::entry($p, 'schedule', $r['target'], $r['planned'], $r['expected'], $r['worked'], $r['credited'], $r['creditedAll'], $r['remaining']);
+                $out[] = self::entry($p, 'schedule', $r['target'], $r['expected'], $r['worked'], $r['credited'], $r['paidOff'], $r['planned']);
             } else {
                 $left[] = $p;
             }
         }
         if ($left !== []) {
-            $out = array_merge($out, self::fromCalendar(array_intersect_key($days, array_flip($left)), $workedByPlace, $from, $to));
+            $out = array_merge($out, self::fromCalendar(array_intersect_key($days, array_flip($left)), $workedByPlace, $from, $to, $today));
         }
 
         return $out;

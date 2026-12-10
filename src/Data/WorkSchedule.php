@@ -266,14 +266,17 @@ final class WorkSchedule
     }
 
     /**
-     * What a period asks of ONE workplace by its own schedule: the TARGET of the whole period, what is EXPECTED by today (target of every day up to and including today),
-     * hours worked and days-off credit so far, and — given the calendar's work days — what is PLANNED: worked + ALL days-off credit (future ones too) + the calendar days
-     * still to come (7.5 h each; a day off is not counted twice). Null when the workplace has no schedule of
-     * its own. The label may be a grouped name ("DTU"): schedules typed for any of its places count.
+     * What a period asks of ONE workplace by its own schedule, in the user's terms:
+     *  - target   = the schedule's hours of EVERY weekday of the period (holidays are not subtracted; a day the user is paid off is a "paid off" day, below);
+     *  - worked   = hours worked up to this moment;
+     *  - paidOff  = the target hours of the days the user told the assistant they are paid off (days ahead included);
+     *  - planned  = hours scheduled from TOMORROW to the end of the period: the calendar's days marked with this workplace × 7.5 h (a day already paid off is not counted twice);
+     *  - expected = the target up to and including today (how far along the target should be).
+     * Null when the workplace has no schedule of its own. The label may be a grouped name ("DTU"): schedules typed for any of its places count.
      *
      * @param list<string>|null $calendarDays local dates with a calendar work event for this workplace; null = the calendar is unknown (planned is then null)
      *
-     * @return array{target:int, expected:int, worked:int, credited:int, creditedAll:int, remaining:?int, planned:?int}|null
+     * @return array{target:int, expected:int, worked:int, credited:int, paidOff:int, planned:?int}|null
      */
     public function rangePlan(int $userId, string $label, string $from, string $to, string $today, ?array $calendarDays = null): ?array
     {
@@ -286,30 +289,29 @@ final class WorkSchedule
         if ($raw === null) {
             return null;
         }
-        $day  = $from <= $to ? $this->dayTable($userId, $from, $to, $raw, false) : [];
-        $x    = ['target' => 0, 'expected' => 0, 'worked' => 0, 'credited' => 0, 'creditedAll' => 0];
+        $day = $from <= $to ? $this->dayTable($userId, $from, $to, $raw, false) : [];
+        $x   = ['target' => 0, 'expected' => 0, 'worked' => 0, 'credited' => 0, 'paidOff' => 0];
         foreach ($day as $k => $v) {
-            $x['target']      += $v['target'];
-            $x['creditedAll'] += $v['credited'];
+            $x['target']  += $v['target'];
+            $x['paidOff'] += $v['credited'];
             if ($k <= $today) {
                 $x['expected'] += $v['target'];
                 $x['worked']   += $v['worked'];
                 $x['credited'] += $v['credited'];
             }
         }
-        $remaining = null;
+        $planned = null;
         if ($calendarDays !== null) {
-            $remaining = 0;
+            $planned = 0;
             foreach (array_unique($calendarDays) as $k) {
-                if ($k < $today || $k < $from || $k > $to || ($day[$k]['credited'] ?? 0) > 0) {
-                    continue;   // the past is what was worked; a day off is already credited
+                if ($k <= $today || $k < $from || $k > $to || ($day[$k]['credited'] ?? 0) > 0) {
+                    continue;   // only tomorrow onwards, and a day already paid off is not planned work
                 }
-                $full = (int) round(WorkPlan::HOURS_PER_DAY * 60);   // a work day in the calendar is 7.5 h, whatever the schedule says
-                $remaining += $k === $today ? max(0, $full - (int) ($day[$k]['worked'] ?? 0)) : $full;   // today: what is left of the 7.5 h
+                $planned += (int) round(WorkPlan::HOURS_PER_DAY * 60);
             }
         }
 
-        return $x + ['remaining' => $remaining, 'planned' => $remaining === null ? null : $x['worked'] + $x['creditedAll'] + $remaining];
+        return $x + ['planned' => $planned];
     }
 
     /**

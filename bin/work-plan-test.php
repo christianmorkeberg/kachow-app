@@ -44,12 +44,12 @@ $events = [
 ];
 $days = WorkPlan::workdays($events, ['DTU', 'Cafe'], 'Arbejde', '', $map);
 check('days per workplace from the work calendar only', ($days['DTU'] ?? []) === ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'] && !isset($days['Cafe']), json_encode($days));
-$plan = WorkPlan::fromCalendar($days, ['DTU' => 20 * 60], '2026-12-01', '2026-12-31');
-check('no target: planned = calendar days × 7.5 h, nothing to be behind on', $plan[0]['planned'] === 4 * 450 && $plan[0]['target'] === null && $plan[0]['balance'] === null && $plan[0]['projected'] === null && $plan[0]['worked'] === 1200, json_encode($plan));
-check('days outside the period do not count', WorkPlan::fromCalendar($days, [], '2026-12-02', '2026-12-02')[0]['planned'] === 450);
-check('a workplace with no days gets no plan', WorkPlan::fromCalendar([], ['Cafe' => 60], '2026-12-01', '2026-12-31') === []);
-$e = WorkPlan::entry('X', 'schedule', 6000, 5800, 3000, 2500, 100);
-check('entry: balance now = worked + credited − expected; projected = planned − target', $e['balance'] === -400 && $e['projected'] === -200 && $e['projected_label'] === '−3h 20m', json_encode($e));
+$plan = WorkPlan::fromCalendar($days, ['DTU' => 20 * 60], '2026-12-01', '2026-12-31', '2026-12-02');
+check('no target: planned = calendar days from tomorrow × 7.5 h; nothing to be behind on', $plan[0]['planned'] === 2 * 450 && $plan[0]['target'] === null && $plan[0]['balance'] === null && $plan[0]['projected'] === null && $plan[0]['worked'] === 1200, json_encode($plan));
+check('days outside the period do not count', WorkPlan::fromCalendar($days, [], '2026-12-02', '2026-12-02', '2026-12-01')[0]['planned'] === 450);
+check('a workplace with no days gets no plan', WorkPlan::fromCalendar([], ['Cafe' => 60], '2026-12-01', '2026-12-31', '2026-12-10') === []);
+$e = WorkPlan::entry('X', 'schedule', 6000, 3000, 2500, 100, 600, 2000);
+check('entry: total = worked + paid off + planned; projected = total − target; balance now = worked + paid off so far − expected', $e['total'] === 5100 && $e['projected'] === -900 && $e['projected_label'] === '−15h 00m' && $e['balance'] === -400, json_encode($e));
 
 // ---- grouping through the data layer + schedule plan (sqlite)
 if (!extension_loaded('pdo_sqlite')) {
@@ -89,23 +89,23 @@ $sumOne = $events->summary(1, 'today', '2026-12-01', 'DTU', '2026-12-31')['card'
 check('filtering by the group name finds all its places', ($sumOne['total_minutes'] ?? 0) === 720, json_encode($sumOne['total_minutes'] ?? null));
 check('known places are grouped', $events->knownPlaces(1) === ['DTU', 'Cafe'] || $events->knownPlaces(1) === ['Cafe', 'DTU'], json_encode($events->knownPlaces(1)));
 
-// A schedule for DTU: 7.5 h Mon–Fri from 1 Dec; Thu 24 and Fri 25 Dec are days off (credited in advance); the calendar lines up 7 Dec–11 Dec and 14–15 Dec.
-$ws->setSchedule(1, '2026-12-01', [1 => 7.5, 2 => 7.5, 3 => 7.5, 4 => 7.5, 5 => 7.5], 'DTU');
+// A schedule for DTU: 4.44 h Mon–Fri from 1 Dec (holidays are NOT subtracted); Thu 24 and Fri 25 Dec are paid off (counted in advance); the calendar marks 7–11 Dec, 14–15 Dec
+// and 25 Dec. Today is 10 Dec.
+$ws->setSchedule(1, '2026-12-01', [1 => 4.44, 2 => 4.44, 3 => 4.44, 4 => 4.44, 5 => 4.44], 'DTU');
 $ws->addAbsences(1, ['2026-12-24', '2026-12-25'], 'holiday', null, 'DTU');
 $cal = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14', '2026-12-15', '2026-12-25'];
+$m   = (int) round(4.44 * 60);
 $rp  = $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal);
-check('target = the whole month, expected = up to and including today', $rp !== null && $rp['target'] === 23 * 450 && $rp['expected'] === 8 * 450, json_encode($rp));
-check('days off in the future are credited in advance', $rp['creditedAll'] === 2 * 450 && $rp['credited'] === 0, json_encode($rp));
-check('planned = worked + days off + calendar days still to come (today counts what is left of 7.5 h; not a day off)', $rp['remaining'] === 4 * 450 && $rp['planned'] === 720 + 900 + 4 * 450, json_encode($rp));
-$ws->setSchedule(1, '2026-12-01', [1 => 4.43, 2 => 4.43, 3 => 4.43, 4 => 4.43, 5 => 4.43], 'DTU');
-check('a calendar day is 7.5 h even when the schedule says less', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal)['remaining'] === 4 * 450);
-$ws->setSchedule(1, '2026-12-01', [1 => 7.5, 2 => 7.5, 3 => 7.5, 4 => 7.5, 5 => 7.5], 'DTU');
+check('target = every weekday of the month at 4.44 h, holidays not subtracted', $rp !== null && $rp['target'] === 23 * $m && $rp['expected'] === 8 * $m, json_encode($rp));
+check('paid off = the target hours of the paid-off days, days ahead included', $rp['paidOff'] === 2 * $m && $rp['credited'] === 0, json_encode($rp));
+check('planned = calendar days from tomorrow × 7.5 h (not today, not a paid-off day)', $rp['planned'] === 3 * 450 && $rp['worked'] === 720, json_encode($rp));
 $punch('2026-12-10', '08:00', '11:00', 'DTU');   // 3 h today
-check('today counts what is left of 7.5 h', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal)['remaining'] === 3 * 450 + (450 - 180));
+$rp2 = $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal);
+check('today is worked, not planned', $rp2['planned'] === 3 * 450 && $rp2['worked'] === 720 + 180, json_encode($rp2));
 check('an unknown calendar leaves planned unknown', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', null)['planned'] === null);
 check('a workplace without a schedule has no schedule plan', $ws->rangePlan(1, 'Cafe', '2026-12-01', '2026-12-31', '2026-12-10') === null);
 $all = WorkPlan::build($events, $ws, $us, 1, ['DTU', 'Cafe'], ['DTU' => 720, 'Cafe' => 60], '2026-12-01', '2026-12-31', '2026-12-10');
-check('build without a calendar connection: DTU keeps its target, Cafe has no plan', count($all) === 1 && $all[0]['place'] === 'DTU' && $all[0]['source'] === 'schedule' && $all[0]['target'] === 23 * 450 && $all[0]['planned'] === null, json_encode($all));
+check('build without a calendar connection: DTU keeps its target, Cafe has no plan', count($all) === 1 && $all[0]['place'] === 'DTU' && $all[0]['source'] === 'schedule' && $all[0]['target'] === 23 * $m && $all[0]['planned'] === null, json_encode($all));
 
 // The whole card: a month overview carries the plan, a single day does not.
 $first = (new DateTimeImmutable('now', new DateTimeZone('Europe/Copenhagen')))->modify('first day of this month')->format('Y-m-d');
