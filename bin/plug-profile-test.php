@@ -129,5 +129,22 @@ check('savedName: a name is given out once', PlugProfile::savedName(['minutes' =
 $ph = $card['price_hours'];
 check('price_hours: hourly, from the current hour, in order, as [ts, kr/kWh]', count($ph) === 48 && $ph[0][0] === $base && $ph[1][0] === $base + 3600 && $ph[3][1] === 1.0, json_encode(array_slice($ph, 0, 4)));
 check('price_hours is empty without prices', PlugProfile::card($plugs, ['p1' => $all], [], $base, 30)['price_hours'] === []);
+// 11) Past costs, missed savings, habits, monthly figures.
+$p4 = [];
+for ($h = 0; $h < 24 * 5; $h++) { $p4[$t0 + $h * 3600] = (($h % 24) >= 3 && ($h % 24) <= 5) ? 1.0 : 3.0; }
+$r0 = $runs3[0];
+$c0 = PlugProfile::runCostAt($r0, $r0['start'], $p4);
+check('runCostAt: a ~61 min run (2000 W then 500 W) at 3 kr/kWh', $c0 !== null && abs($c0 - ($r0['kwh'] * 3.0)) < 0.05, json_encode([$c0, $r0['kwh']]));
+check('runCostAt: null when an hour has no price', PlugProfile::runCostAt($r0, $r0['start'], [$t0 => 3.0]) === null);
+$ms = PlugProfile::missedSavings($runs3, $p4);
+check('missedSavings: delaying into the cheap hours would have saved most of it', $ms !== null && $ms['n'] === 3 && $ms['kr'] > 0 && $ms['pct'] > 40, json_encode($ms));
+check('missedSavings: none without prices', PlugProfile::missedSavings($runs3, []) === null);
+$hb = PlugProfile::habits($runs3);
+check('habits: three starts in one hour, on three weekdays', array_sum($hb['hours']) === 3 && max($hb['hours']) === 3 && array_sum($hb['days']) === 3 && max($hb['days']) === 1, json_encode($hb));
+$cardP = PlugProfile::card($plugs, ['p1' => $all, 'p2' => steady($t0, 600, 32.0)], $p4, $base + 600, 30);
+$pr = $cardP['plugs'][0]['period'];
+check('period: energy, cost, per-month figures and share', abs($pr['kwh'] - array_sum(array_column($runs3, 'kwh'))) < 0.01 && $pr['kr'] > 0 && abs($pr['per_month_kwh'] - $pr['kwh']) < 0.06 && $pr['share_pct'] === 100, json_encode($pr));
+$g0 = $cardP['plugs'][0]['programmes'][0];
+check('programme: cost stats, missed, habits and costs on recent runs', $g0['cost_stats']['n'] === 3 && $g0['missed']['kr'] > 0 && $g0['recent'][0]['cost'] !== null && array_sum($g0['habits']['hours']) === 3, json_encode([$g0['cost_stats'], $g0['missed']]));
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

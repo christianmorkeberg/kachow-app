@@ -67,8 +67,8 @@ final class GetPlugProfile implements Tool
         $prices = [];
         if ($this->prices !== null) {
             try {
-                $from   = (new \DateTimeImmutable('@' . (int) (floor($now / 3600) * 3600)));
-                $prices = PlugPrices::map($this->prices, $from, $from->modify('+2 days'));
+                $from   = (new \DateTimeImmutable('@' . (int) (floor(($now - $days * 86400) / 3600) * 3600)));
+                $prices = PlugPrices::map($this->prices, $from, (new \DateTimeImmutable('@' . (int) (floor($now / 3600) * 3600)))->modify('+2 days'));
             } catch (\Throwable) {
                 $prices = [];
             }

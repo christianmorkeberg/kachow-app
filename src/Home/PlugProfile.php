@@ -308,6 +308,83 @@ final class PlugProfile
     }
 
     /**
+     * What a run cost (kr) if its own minute-by-minute watts had started at $startTs, with the hourly prices; null when an hour has no price.
+     *
+     * @param array{minutes:int, w:list<float>} $run
+     * @param array<int,float> $prices
+     */
+    public static function runCostAt(array $run, int $startTs, array $prices): ?float
+    {
+        $cost = 0.0;
+        foreach ($run['w'] as $m => $watts) {
+            if ($watts <= 0.0) {
+                continue;
+            }
+            $hour = (int) (floor(($startTs + $m * 60 + 30) / 3600) * 3600);
+            if (!isset($prices[$hour])) {
+                return null;
+            }
+            $cost += $watts / 60000.0 * $prices[$hour];
+        }
+
+        return $cost;
+    }
+
+    /**
+     * What the runs would have saved by starting at the cheapest moment within $windowH hours after the actual start (delayed start): kr, share of what they cost, runs counted.
+     *
+     * @param list<array<string,mixed>> $runs
+     * @param array<int,float> $prices
+     *
+     * @return array{kr:float, pct:int, n:int}|null null when no run has prices
+     */
+    public static function missedSavings(array $runs, array $prices, int $windowH = 24): ?array
+    {
+        $saved = 0.0;
+        $spent = 0.0;
+        $n     = 0;
+        foreach ($runs as $r) {
+            $actual = self::runCostAt($r, $r['start'], $prices);
+            if ($actual === null) {
+                continue;
+            }
+            $best = $actual;
+            for ($s = $r['start'] + 900; $s <= $r['start'] + $windowH * 3600; $s += 900) {
+                $c = self::runCostAt($r, $s, $prices);
+                if ($c !== null && $c < $best) {
+                    $best = $c;
+                }
+            }
+            $saved += $actual - $best;
+            $spent += $actual;
+            $n++;
+        }
+
+        return $n === 0 || $spent <= 0 ? null : ['kr' => round($saved, 2), 'pct' => (int) round(100 * $saved / $spent), 'n' => $n];
+    }
+
+    /**
+     * When the runs start: counts by hour of the day (0–23) and weekday (0 = Monday), local time.
+     *
+     * @param list<array<string,mixed>> $runs
+     *
+     * @return array{hours:list<int>, days:list<int>}
+     */
+    public static function habits(array $runs, string $tz = 'Europe/Copenhagen'): array
+    {
+        $zone  = new DateTimeZone($tz);
+        $hours = array_fill(0, 24, 0);
+        $days  = array_fill(0, 7, 0);
+        foreach ($runs as $r) {
+            $d = (new DateTimeImmutable('@' . $r['start']))->setTimezone($zone);
+            $hours[(int) $d->format('G')]++;
+            $days[(int) $d->format('N') - 1]++;
+        }
+
+        return ['hours' => $hours, 'days' => $days];
+    }
+
+    /**
      * The programmes of one plug with their profile, names and everything the card / planner shows: [{n, name, label, other, runs, typical_min, … cost_curve, best, plan, recent}].
      *
      * @param list<array<string,mixed>> $runs
@@ -346,6 +423,15 @@ final class PlugProfile
             $plan    = $finishBy === null ? null : self::bestStart($costs, $runSec, $finishBy);
             $saving  = static fn (?array $b): ?int => $b !== null && $nowCost !== null && $nowCost > 0 ? (int) round(100 * ($nowCost - $b['cost']) / $nowCost) : null;
             $recent  = array_slice(array_reverse($g['runs']), 0, 6);
+            $costs2  = [];
+            foreach ($g['runs'] as $r) {
+                $c = self::runCostAt($r, $r['start'], $prices);
+                if ($c !== null) {
+                    $costs2[] = $c;
+                }
+            }
+            sort($costs2);
+            $costStats = $costs2 === [] ? null : ['median' => round($costs2[(int) floor((count($costs2) - 1) / 2)], 2), 'min' => round($costs2[0], 2), 'max' => round(end($costs2), 2), 'n' => count($costs2)];
             $out[] = [
                 'n'           => $n,
                 'name'        => $name,
@@ -365,9 +451,14 @@ final class PlugProfile
                     'finish_by' => $at($finishBy, 'D H:i'),
                     'start'     => $plan === null ? null : ['ts' => $plan['ts'], 'at' => $at($plan['ts'], 'D H:i'), 'cost' => $plan['cost'], 'saving_pct' => $saving($plan), 'ends' => $at($plan['ts'] + $runSec, 'H:i')],
                 ],
-                'recent'      => array_map(static fn (array $r): array => [
-                    'at' => $at($r['start'], 'D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']),
-                ], $recent),
+                'cost_stats'  => $costStats,
+                'missed'      => $prices === [] ? null : self::missedSavings($g['runs'], $prices),
+                'habits'      => self::habits($g['runs'], $tz),
+                'recent'      => array_map(static function (array $r) use ($at, $prices): array {
+                    $c = self::runCostAt($r, $r['start'], $prices);
+
+                    return ['at' => $at($r['start'], 'D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']), 'cost' => $c === null ? null : round($c, 2)];
+                }, $recent),
             ];
         }
 
@@ -408,13 +499,30 @@ final class PlugProfile
     public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, array $names = [], string $tz = 'Europe/Copenhagen'): array
     {
         $cards = [];
+        $runsBy = [];
+        $total  = 0.0;
         foreach ($plugs as $p) {
-            $runs = self::runs($readingsByPlug[$p['plug']] ?? []);
+            $runsBy[$p['plug']] = self::runs($readingsByPlug[$p['plug']] ?? []);
+            $total += array_sum(array_column($runsBy[$p['plug']], 'kwh'));
+        }
+        foreach ($plugs as $p) {
+            $runs = $runsBy[$p['plug']];
             $progs = self::plugProgrammes($runs, $names[$p['plug']] ?? [], $prices, $now, $finishBy, $tz);
             if ($progs === []) {
                 continue;
             }
-            $cards[] = ['plug' => $p['plug'], 'label' => $p['label'], 'runs' => count($runs), 'programmes' => $progs];
+            $kwh = array_sum(array_column($runs, 'kwh'));
+            $kr  = 0.0;
+            $okc = $prices !== [];
+            foreach ($runs as $r) {
+                $c = self::runCostAt($r, $r['start'], $prices);
+                $c === null ? $okc = false : $kr += $c;
+            }
+            $f = 30 / max(1, $days);
+            $cards[] = [
+                'plug' => $p['plug'], 'label' => $p['label'], 'runs' => count($runs), 'programmes' => $progs,
+                'period' => ['kwh' => round($kwh, 2), 'kr' => $okc ? round($kr, 2) : null, 'per_month_kwh' => round($kwh * $f, 1), 'per_month_kr' => $okc ? round($kr * $f, 1) : null, 'share_pct' => $total > 0 ? (int) round(100 * $kwh / $total) : null],
+            ];
         }
         usort($cards, static fn (array $a, array $b): int => $b['runs'] <=> $a['runs']);
 
