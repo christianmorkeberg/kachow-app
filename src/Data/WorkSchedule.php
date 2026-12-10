@@ -268,7 +268,7 @@ final class WorkSchedule
     /**
      * What a period asks of ONE workplace by its own schedule: the TARGET of the whole period, what is EXPECTED by today (target of every day up to and including today),
      * hours worked and days-off credit so far, and — given the calendar's work days — what is PLANNED: worked + ALL days-off credit (future ones too) + the calendar days
-     * still to come (a scheduled weekday counts its scheduled hours, any other day 7.5 h; a day off is not counted twice). Null when the workplace has no schedule of
+     * still to come (7.5 h each; a day off is not counted twice). Null when the workplace has no schedule of
      * its own. The label may be a grouped name ("DTU"): schedules typed for any of its places count.
      *
      * @param list<string>|null $calendarDays local dates with a calendar work event for this workplace; null = the calendar is unknown (planned is then null)
@@ -286,7 +286,6 @@ final class WorkSchedule
         if ($raw === null) {
             return null;
         }
-        $rows = array_values(array_filter($this->schedules($userId), static fn (array $s): bool => $s['place'] !== null && mb_strtolower((string) $s['place']) === mb_strtolower($raw)));
         $day  = $from <= $to ? $this->dayTable($userId, $from, $to, $raw, false) : [];
         $x    = ['target' => 0, 'expected' => 0, 'worked' => 0, 'credited' => 0, 'creditedAll' => 0];
         foreach ($day as $k => $v) {
@@ -305,8 +304,7 @@ final class WorkSchedule
                 if ($k <= $today || $k < $from || $k > $to || ($day[$k]['credited'] ?? 0) > 0) {
                     continue;   // today and the past are what was worked; a day off is already credited
                 }
-                $t = self::targetMinutes($rows, $k, $raw);
-                $remaining += $t > 0 ? $t : (int) round(WorkPlan::HOURS_PER_DAY * 60);
+                $remaining += (int) round(WorkPlan::HOURS_PER_DAY * 60);   // a work day in the calendar is 7.5 h, whatever the schedule says
             }
         }
 
