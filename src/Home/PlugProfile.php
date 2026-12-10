@@ -183,7 +183,7 @@ final class PlugProfile
      *
      * @return list<array{ts:int, cost:float}>
      */
-    public static function costCurve(array $profile, array $prices, int $now, int $horizonHours = 36): array
+    public static function costCurve(array $profile, array $prices, int $now, int $horizonHours = 48): array
     {
         $starts = [$now];
         for ($t = (int) (floor($now / 900) * 900) + 900; $t <= $now + $horizonHours * 3600; $t += 900) {
@@ -375,6 +375,27 @@ final class PlugProfile
     }
 
     /**
+     * The known hourly prices from the current hour on, for the card's price line: [[hourStartTs, kr/kWh], …].
+     *
+     * @param array<int,float> $prices
+     *
+     * @return list<array{0:int,1:float}>
+     */
+    public static function priceHours(array $prices, int $now): array
+    {
+        $from = (int) (floor($now / 3600) * 3600);
+        $out  = [];
+        ksort($prices);
+        foreach ($prices as $ts => $p) {
+            if ($ts >= $from) {
+                $out[] = [(int) $ts, round((float) $p, 3)];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The card: per plug that has runs, its programmes (each with profile, cost-by-start curve, cheapest start, plan before a deadline).
      *
      * @param list<array{plug:string,label:string}> $plugs
@@ -404,6 +425,7 @@ final class PlugProfile
             'now'       => $now,
             'plugs'     => $cards,
             'prices_ok' => $prices !== [],
+            'price_hours' => self::priceHours($prices, $now),
         ];
     }
 }

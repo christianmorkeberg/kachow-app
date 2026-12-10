@@ -125,5 +125,9 @@ check('a saved name sticks to the matching programme only', count($named) === 1 
 check('savedName: no match when far away', PlugProfile::savedName(['minutes' => 10, 'kwh' => 0.1], $saved, []) === null);
 check('savedName: a name is given out once', PlugProfile::savedName(['minutes' => $longMin, 'kwh' => $saved[0]['kwh']], $saved, [0]) === null);
 
+// 10) The card carries the known hourly prices (from the current hour) for the price line.
+$ph = $card['price_hours'];
+check('price_hours: hourly, from the current hour, in order, as [ts, kr/kWh]', count($ph) === 48 && $ph[0][0] === $base && $ph[1][0] === $base + 3600 && $ph[3][1] === 1.0, json_encode(array_slice($ph, 0, 4)));
+check('price_hours is empty without prices', PlugProfile::card($plugs, ['p1' => $all], [], $base, 30)['price_hours'] === []);
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
