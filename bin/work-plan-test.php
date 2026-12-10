@@ -96,10 +96,12 @@ $cal = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2
 $rp  = $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal);
 check('target = the whole month, expected = up to and including today', $rp !== null && $rp['target'] === 23 * 450 && $rp['expected'] === 8 * 450, json_encode($rp));
 check('days off in the future are credited in advance', $rp['creditedAll'] === 2 * 450 && $rp['credited'] === 0, json_encode($rp));
-check('planned = worked + days off + calendar days still to come (not today, not a day off)', $rp['remaining'] === 3 * 450 && $rp['planned'] === 720 + 900 + 3 * 450, json_encode($rp));
+check('planned = worked + days off + calendar days still to come (today counts what is left of 7.5 h; not a day off)', $rp['remaining'] === 4 * 450 && $rp['planned'] === 720 + 900 + 4 * 450, json_encode($rp));
 $ws->setSchedule(1, '2026-12-01', [1 => 4.43, 2 => 4.43, 3 => 4.43, 4 => 4.43, 5 => 4.43], 'DTU');
-check('a calendar day is 7.5 h even when the schedule says less', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal)['remaining'] === 3 * 450);
+check('a calendar day is 7.5 h even when the schedule says less', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal)['remaining'] === 4 * 450);
 $ws->setSchedule(1, '2026-12-01', [1 => 7.5, 2 => 7.5, 3 => 7.5, 4 => 7.5, 5 => 7.5], 'DTU');
+$punch('2026-12-10', '08:00', '11:00', 'DTU');   // 3 h today
+check('today counts what is left of 7.5 h', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal)['remaining'] === 3 * 450 + (450 - 180));
 check('an unknown calendar leaves planned unknown', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', null)['planned'] === null);
 check('a workplace without a schedule has no schedule plan', $ws->rangePlan(1, 'Cafe', '2026-12-01', '2026-12-31', '2026-12-10') === null);
 $all = WorkPlan::build($events, $ws, $us, 1, ['DTU', 'Cafe'], ['DTU' => 720, 'Cafe' => 60], '2026-12-01', '2026-12-31', '2026-12-10');

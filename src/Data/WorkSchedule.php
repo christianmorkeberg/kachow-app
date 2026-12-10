@@ -301,10 +301,11 @@ final class WorkSchedule
         if ($calendarDays !== null) {
             $remaining = 0;
             foreach (array_unique($calendarDays) as $k) {
-                if ($k <= $today || $k < $from || $k > $to || ($day[$k]['credited'] ?? 0) > 0) {
-                    continue;   // today and the past are what was worked; a day off is already credited
+                if ($k < $today || $k < $from || $k > $to || ($day[$k]['credited'] ?? 0) > 0) {
+                    continue;   // the past is what was worked; a day off is already credited
                 }
-                $remaining += (int) round(WorkPlan::HOURS_PER_DAY * 60);   // a work day in the calendar is 7.5 h, whatever the schedule says
+                $full = (int) round(WorkPlan::HOURS_PER_DAY * 60);   // a work day in the calendar is 7.5 h, whatever the schedule says
+                $remaining += $k === $today ? max(0, $full - (int) ($day[$k]['worked'] ?? 0)) : $full;   // today: what is left of the 7.5 h
             }
         }
 
