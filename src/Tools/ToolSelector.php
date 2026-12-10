@@ -101,7 +101,7 @@ final class ToolSelector
             'get_current_weather', 'get_weather_forecast',
         ],
         'worktime' => [
-            'get_work_hours', 'get_work_summary', 'log_work_event', 'delete_work_event', 'update_work_session', 'get_change_log', 'restore_change', 'set_work_schedule', 'get_work_balance', 'add_work_absence', 'delete_work_absence', 'suggest_work_holidays',
+            'get_work_hours', 'get_work_summary', 'log_work_event', 'delete_work_event', 'update_work_session', 'get_change_log', 'restore_change', 'set_work_schedule', 'set_workplace_group', 'get_work_balance', 'add_work_absence', 'delete_work_absence', 'suggest_work_holidays',
             'get_connected_work_hours',
         ],
         'worklog' => [
@@ -308,6 +308,8 @@ final class ToolSelector
             'auto-stempling', 'automatisk stempling', 'automatisk ur',
             // Danish (arbejd* covers arbejde/arbejdstid/arbejdstimer; stempl* covers stemple/stempling)
             'arbejd', 'på arbejde', 'stempl', 'tidsregistrering', 'mødetid', 'arbejdstid',
+            // workplaces that are one
+            'same workplace', 'same work', 'one workplace', 'count as one', 'samme arbejdsplads', 'samme sted',
         ],
         // What I DID at work (free-text log per job), distinct from clock-in hours above.
         'worklog' => [

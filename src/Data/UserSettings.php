@@ -38,6 +38,12 @@ final class UserSettings
                 . 'Matched case-insensitively against the job as determined by log_work_time, and applied once '
                 . 'at that point — it does not rewrite entries already logged under the short form.',
         ],
+        'work_place_groups' => [
+            'default'     => '',
+            'label'       => 'Workplaces that are one',
+            'description' => 'Workplace labels that are the same work at different places (e.g. "DTU", "DTU Risø", "DTU Lyngby" are all DTU). Everywhere — the hours card, balances, '
+                . 'summaries, exports — they count as ONE workplace. One group per line, "Group=Place, Place" (e.g. "DTU=DTU Risø, DTU Lyngby"). Set with set_workplace_group.',
+        ],
         'cycle_show_fertile' => [
             'default'     => 'off',
             'label'       => 'Show fertile window',
@@ -428,7 +434,7 @@ final class UserSettings
         ['company', 'Company & invoices', 'Firma og fakturaer', ['company_name', 'company_cvr', 'company_address', 'company_email', 'company_payment']],
         ['books', 'Bookkeeping', 'Regnskab', ['tax_reserve_pct', 'cash_opening']],
         ['mileage', 'Mileage', 'Kørsel', ['home_address', 'mileage_round_trip_km', 'mileage_rate_high', 'mileage_rate_low', 'commute_rate', 'commute_rate_far']],
-        ['work', 'Work', 'Arbejde', ['work_calendar', 'job_aliases', 'work_clock', 'workclock_min_dwell_minutes', 'workclock_max_bridge_hours']],
+        ['work', 'Work', 'Arbejde', ['work_calendar', 'job_aliases', 'work_place_groups', 'work_clock', 'workclock_min_dwell_minutes', 'workclock_max_bridge_hours']],
         ['location', 'Location tracking', 'Positionssporing', ['location_stay_radius_m', 'location_stay_min_minutes', 'location_max_accuracy_m', 'location_merge_gap_minutes', 'location_max_gap_minutes', 'location_silent_alert_hours']],
         ['home', 'Home', 'Hjem', ['thermostats', 'thermostat_rooms']],
         ['personal', 'Personal', 'Personligt', ['cycle_show_fertile']],
@@ -438,7 +444,7 @@ final class UserSettings
     public const CARD_OWN = ['theme', 'theme_dark', 'theme_light', 'home_cards', 'pinned_quick_actions'];
 
     /** Settings that are long free text (a text area in the card). */
-    private const CARD_LONG = ['company_address', 'company_payment', 'job_aliases', 'voice_stop_words', 'thermostats', 'thermostat_rooms'];
+    private const CARD_LONG = ['company_address', 'company_payment', 'job_aliases', 'work_place_groups', 'voice_stop_words', 'thermostats', 'thermostat_rooms'];
 
     /** Fixed choices: key → [[value, English, Danish], …]. */
     private const CARD_CHOICES = [

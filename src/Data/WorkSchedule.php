@@ -265,6 +265,39 @@ final class WorkSchedule
     }
 
     /**
+     * What a period asks of ONE workplace by its own schedule: minutes worked, credited by days off, EXPECTED by today (the target of every day up to and including today)
+     * and PLANNED for the whole period. Null when the workplace has no schedule of its own. The label may be a grouped name ("DTU"): schedules typed for any of its places count.
+     *
+     * @return array{planned:int, expected:int, worked:int, credited:int}|null
+     */
+    public function rangePlan(int $userId, string $label, string $from, string $to, string $today): ?array
+    {
+        $raw = null;
+        $rows = [];
+        foreach ($this->schedules($userId) as $s) {
+            if ($s['place'] !== null && mb_strtolower((string) $this->events->canon($userId, (string) $s['place'])) === mb_strtolower($label)) {
+                $raw ??= $s['place'];
+            }
+        }
+        if ($raw === null) {
+            return null;
+        }
+        $rows = array_values(array_filter($this->schedules($userId), static fn (array $s): bool => $s['place'] !== null && mb_strtolower((string) $s['place']) === mb_strtolower($raw)));
+        $upTo = min($to, $today);
+        $x    = ['worked' => 0, 'credited' => 0, 'target' => 0];
+        foreach ($from <= $upTo ? $this->dayTable($userId, $from, $upTo, $raw, false) : [] as $v) {
+            $x['worked'] += $v['worked']; $x['credited'] += $v['credited']; $x['target'] += $v['target'];
+        }
+        $planned = $x['target'];
+        $start   = max($from, (new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d'));
+        for ($d = new DateTimeImmutable($start), $n = 0; $d->format('Y-m-d') <= $to && $n < 800; $d = $d->modify('+1 day'), $n++) {
+            $planned += self::targetMinutes($rows, $d->format('Y-m-d'), $raw);
+        }
+
+        return ['planned' => $planned, 'expected' => $x['target'], 'worked' => $x['worked'], 'credited' => $x['credited']];
+    }
+
+    /**
      * The balance of EACH schedule scope — every workplace that has its own schedule, and the combined one if there is one. Never summed: a workplace without a schedule
      * is simply not part of any. `$place` limits it to one workplace's scope.
      *

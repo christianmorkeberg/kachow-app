@@ -211,6 +211,7 @@ final class ToolRegistry
         $registry->register(new GetChangeLog($changeLog));
         $workSchedule = new \App\Data\WorkSchedule(null, $workEvents);
         $registry->register(new SetWorkSchedule($workSchedule));
+        $registry->register(new SetWorkplaceGroup(new \App\Data\UserSettings(), new \App\Data\WorkEvents()));
         $registry->register(new GetWorkBalance($workSchedule));
         $registry->register(new AddWorkAbsence($workSchedule));
         $registry->register(new DeleteWorkAbsence($workSchedule));

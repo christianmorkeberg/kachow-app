@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data;
 
 use App\Database;
+use App\Support\WorkPlaceGroups;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -35,10 +36,32 @@ final class WorkEvents
     private const STALE_OPEN_HOURS = 16;
 
     private PDO $db;
+    /** @var array<int, array<string, string>> the user's workplace groups (lower-case label → group), read once per user */
+    private array $placeMaps = [];
 
     public function __construct(?PDO $db = null)
     {
         $this->db = $db ?? Database::get();
+    }
+
+    /**
+     * A workplace label as the user's groups see it: "DTU Risø" and "DTU Lyngby" are both "DTU" when the user said so (set_workplace_group). Everything that reads or filters
+     * places goes through this, so one group is one workplace on the card, in balances, summaries and exports. Unchanged when no groups are set (or the setting cannot be read).
+     */
+    public function canon(int $userId, ?string $label): ?string
+    {
+        if ($label === null || trim($label) === '') {
+            return $label;
+        }
+        if (!isset($this->placeMaps[$userId])) {
+            try {
+                $this->placeMaps[$userId] = WorkPlaceGroups::map((new UserSettings($this->db))->get($userId, 'work_place_groups') ?? '');
+            } catch (\Throwable) {
+                $this->placeMaps[$userId] = [];
+            }
+        }
+
+        return WorkPlaceGroups::canon($this->placeMaps[$userId], $label);
     }
 
     /**
@@ -215,7 +238,7 @@ final class WorkEvents
     {
         $at     = new DateTimeImmutable($atUtc, new DateTimeZone('UTC'));
         $events = $this->eventsBetween($userId, gmdate('Y-m-d H:i:s', $at->getTimestamp() - (self::STALE_OPEN_HOURS + 8) * 3600), gmdate('Y-m-d H:i:s', $at->getTimestamp()));
-        $key    = $this->locKey($place);
+        $key    = $this->locKey($this->canon($userId, $place));
         $last   = null;
         foreach ($events as $e) {
             if ($this->locKey($e['location']) === $key || $key === '') {
@@ -504,7 +527,7 @@ final class WorkEvents
         $events   = $this->eventsBetween($userId, $queryFrom->format('Y-m-d H:i:s'), $toUtc->format('Y-m-d H:i:s'));
         $sessions = $this->pairByLocation($events); // pairs per workplace, tags each session with its place
 
-        $filterKey = ($place !== null && trim($place) !== '') ? $this->locKey($place) : null;
+        $filterKey = ($place !== null && trim($place) !== '') ? $this->locKey($this->canon($userId, $place)) : null;
 
         $nowUtc          = new DateTimeImmutable('now', $utc);
         $totalMinutes    = 0;
@@ -796,6 +819,32 @@ final class WorkEvents
             // not migrated yet / a hiccup: the card simply has no balance line
         }
 
+        // What the period asks of each workplace (the card's bar: worked, expected by today, planned): a workplace's own schedule, else the work calendar at 7.5 h a day.
+        // Only for a span of days up to ~2 months; never breaks the card.
+        if ($multi && $this->daysBetweenLocal($from, $to) <= \App\Support\WorkPlan::MAX_DAYS) {
+            try {
+                $worked = [];
+                foreach ($card['places'] ?? [] as $p) {
+                    if (trim((string) $p['place']) !== '') {
+                        $worked[(string) $p['place']] = (int) $p['minutes'];
+                    }
+                }
+                if ($worked === []) {
+                    $labels = array_values(array_unique(array_filter(array_map(static fn (array $x): string => trim((string) ($x['place'] ?? '')), $card['sessions'] ?? []))));
+                    if (count($labels) === 1) {
+                        $worked[$labels[0]] = (int) ($card['total_minutes'] ?? 0);
+                    }
+                }
+                $cands = $place !== null ? [(string) $this->canon($userId, $place)] : array_values(array_unique(array_merge(array_keys($worked), $this->knownPlaces($userId))));
+                $plan  = \App\Support\WorkPlan::build($this, new WorkSchedule($this->db, $this), new UserSettings($this->db), $userId, $cands, $worked, $fromIso, $toIso, \App\Support\LocalTime::today());
+                if ($plan !== []) {
+                    $card['plan'] = $plan;
+                }
+            } catch (\Throwable) {
+                // no plan: the card is just hours
+            }
+        }
+
         return $card;
     }
 
@@ -817,7 +866,7 @@ final class WorkEvents
         $fromLocal = new DateTimeImmutable($from . ' 00:00:00', $tz);
         $toLocal   = (new DateTimeImmutable($to . ' 00:00:00', $tz))->modify('+1 day');
         $events    = $this->eventsBetween($userId, $fromLocal->modify('-18 hours')->setTimezone($utc)->format('Y-m-d H:i:s'), $toLocal->setTimezone($utc)->format('Y-m-d H:i:s'));
-        $filterKey = ($place !== null && trim($place) !== '') ? $this->locKey($place) : null;
+        $filterKey = ($place !== null && trim($place) !== '') ? $this->locKey($this->canon($userId, $place)) : null;
         $now       = new DateTimeImmutable('now', $utc);
         $days      = [];
         foreach ($this->pairByLocation($events) as $s) {
@@ -878,7 +927,7 @@ final class WorkEvents
             $mode = in_array($mode, self::CHART_MODES, true) ? $mode : 'week';
             [$buckets, $title, $rangeLabel, $bucketWord] = $this->chartBuckets($mode, $tz);
         }
-        $filterKey = ($place !== null && trim($place) !== '') ? $this->locKey($place) : null;
+        $filterKey = ($place !== null && trim($place) !== '') ? $this->locKey($this->canon($userId, $place)) : null;
         if ($filterKey !== null) {
             $title .= ' · ' . trim((string) $place);
         }
@@ -1174,7 +1223,7 @@ final class WorkEvents
         );
         $stmt->execute([':u' => $userId, ':from' => gmdate('Y-m-d H:i:s', time() - 400 * 86400)]);
 
-        return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        return array_values(array_unique(array_map(fn ($l): string => (string) $this->canon($userId, (string) $l), $stmt->fetchAll(PDO::FETCH_COLUMN))));
     }
 
     /**
@@ -1237,7 +1286,7 @@ final class WorkEvents
                 'id'          => (int) $r['id'],
                 'kind'        => (string) $r['kind'],
                 'occurred_at' => (string) $r['occurred_at'],
-                'location'    => $r['location'] !== null ? (string) $r['location'] : null,
+                'location'    => $r['location'] !== null ? $this->canon($userId, (string) $r['location']) : null,
             ];
         }
 
