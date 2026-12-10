@@ -91,6 +91,13 @@ final class GetPlugProfile implements Tool
             }
         }
         $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId));
+        // The merged 'Plugs' card also shows what the plugs use right now: today's consumption card rides along (the card's live circle and its consumption view start from it).
+        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices, $from, $to);
+        try {
+            $card['use'] = $this->plugs->card($userId, 'today', $priceFor);
+        } catch (\Throwable) {
+            $card['use'] = null;
+        }
         if ($card['plugs'] === []) {
             return ['plugs' => [], 'note' => 'No appliance runs found in the last ' . $days . ' days yet (a run = at least 10 minutes above 15 W; a plug that is always on, like a freezer, has none).', '_render' => $card];
         }
