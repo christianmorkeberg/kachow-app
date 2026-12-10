@@ -105,14 +105,14 @@ final class WorkPlan
     }
 
     /**
-     * The plan from calendar work days: per workplace planned = days in [from, to] × HOURS_PER_DAY, expected = those up to and including today.
+     * The plan of a workplace WITHOUT a target, from calendar work days: planned = days in [from, to] × HOURS_PER_DAY. Nothing to be behind on, so no balance.
      *
      * @param array<string, list<string>> $daysByPlace from workdays()
      * @param array<string, int> $workedByPlace minutes worked in the period
      *
      * @return list<array<string, mixed>>
      */
-    public static function fromCalendar(array $daysByPlace, array $workedByPlace, string $from, string $to, string $today, float $perDay = self::HOURS_PER_DAY): array
+    public static function fromCalendar(array $daysByPlace, array $workedByPlace, string $from, string $to, float $perDay = self::HOURS_PER_DAY): array
     {
         $out = [];
         foreach ($daysByPlace as $place => $dates) {
@@ -120,28 +120,31 @@ final class WorkPlan
             if ($in === []) {
                 continue;
             }
-            $done     = count(array_filter($in, static fn (string $d): bool => $d <= $today));
-            $planned  = (int) round(count($in) * $perDay * 60);
-            $expected = (int) round($done * $perDay * 60);
-            $worked   = (int) ($workedByPlace[$place] ?? 0);
-            $out[]    = self::entry($place, 'calendar', $planned, $expected, $worked, 0);
+            $out[] = self::entry($place, 'calendar', null, (int) round(count($in) * $perDay * 60), null, (int) ($workedByPlace[$place] ?? 0), 0);
         }
 
         return $out;
     }
 
-    /** @return array<string, mixed> */
-    public static function entry(string $place, string $source, int $planned, int $expected, int $worked, int $credited): array
+    /**
+     * One workplace's line. `target` = what the period asks (a schedule; null without one), `planned` = what is lined up (worked + days off + calendar days to come; null
+     * when unknown), `expected` = the target up to today. `balance` = worked + credited − expected (behind NOW); `projected` = planned − target (will the plan reach it).
+     *
+     * @return array<string, mixed>
+     */
+    public static function entry(string $place, string $source, ?int $target, ?int $planned, ?int $expected, int $worked, int $credited): array
     {
-        $balance = $worked + $credited - $expected;
+        $balance   = $expected !== null ? $worked + $credited - $expected : null;
+        $projected = $target !== null && $planned !== null ? $planned - $target : null;
 
-        return ['place' => $place, 'source' => $source, 'planned' => $planned, 'expected' => $expected, 'worked' => $worked, 'credited' => $credited,
-            'balance' => $balance, 'label' => WorkSchedule::signed($balance)];
+        return ['place' => $place, 'source' => $source, 'target' => $target, 'planned' => $planned, 'expected' => $expected, 'worked' => $worked, 'credited' => $credited,
+            'balance' => $balance, 'label' => $balance !== null ? WorkSchedule::signed($balance) : null,
+            'projected' => $projected, 'projected_label' => $projected !== null ? WorkSchedule::signed($projected) : null];
     }
 
     /**
-     * The plan of a period for the hours card: schedule first, the work calendar for the rest. Never throws: a missing calendar connection or table just means fewer
-     * plan lines.
+     * The plan of a period for the hours card: a workplace with a schedule has a target and is planned from the work calendar; one without is just worked and planned.
+     * Never throws: a missing calendar connection or table just means fewer plan lines.
      *
      * @param list<string> $places candidate workplace labels (grouped)
      * @param array<string, int> $workedByPlace
@@ -150,28 +153,29 @@ final class WorkPlan
      */
     public static function build(\App\Data\WorkEvents $events, WorkSchedule $schedule, \App\Data\UserSettings $settings, int $userId, array $places, array $workedByPlace, string $from, string $to, string $today): array
     {
+        $cal  = self::calendarEvents($settings, $userId, $from, $to);
+        $days = [];
+        if ($cal !== null) {
+            $groupMap = WorkPlaceGroups::map((string) ($settings->get($userId, 'work_place_groups') ?? ''));
+            $days     = self::workdays($cal, $places, (string) ($settings->get($userId, 'work_calendar') ?? WorkLog::WORK_CALENDAR), (string) ($settings->get($userId, 'job_aliases') ?? ''), $groupMap);
+        }
         $out  = [];
         $left = [];
         foreach ($places as $p) {
             $r = null;
             try {
-                $r = $schedule->rangePlan($userId, $p, $from, $to, $today);
+                $r = $schedule->rangePlan($userId, $p, $from, $to, $today, $cal !== null ? ($days[$p] ?? []) : null);
             } catch (\Throwable) {
                 $r = null;
             }
             if ($r !== null) {
-                $out[] = self::entry($p, 'schedule', $r['planned'], $r['expected'], $r['worked'], $r['credited']);
+                $out[] = self::entry($p, 'schedule', $r['target'], $r['planned'], $r['expected'], $r['worked'], $r['credited']);
             } else {
                 $left[] = $p;
             }
         }
         if ($left !== []) {
-            $cal = self::calendarEvents($settings, $userId, $from, $to);
-            if ($cal !== null) {
-                $groupMap = WorkPlaceGroups::map((string) ($settings->get($userId, 'work_place_groups') ?? ''));
-                $days     = self::workdays($cal, $left, (string) ($settings->get($userId, 'work_calendar') ?? WorkLog::WORK_CALENDAR), (string) ($settings->get($userId, 'job_aliases') ?? ''), $groupMap);
-                $out      = array_merge($out, self::fromCalendar($days, $workedByPlace, $from, $to, $today));
-            }
+            $out = array_merge($out, self::fromCalendar(array_intersect_key($days, array_flip($left)), $workedByPlace, $from, $to));
         }
 
         return $out;

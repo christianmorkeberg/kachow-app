@@ -6,6 +6,7 @@ namespace App\Data;
 
 use App\Database;
 use App\Support\LocalTime;
+use App\Support\WorkPlan;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -265,15 +266,18 @@ final class WorkSchedule
     }
 
     /**
-     * What a period asks of ONE workplace by its own schedule: minutes worked, credited by days off, EXPECTED by today (the target of every day up to and including today)
-     * and PLANNED for the whole period. Null when the workplace has no schedule of its own. The label may be a grouped name ("DTU"): schedules typed for any of its places count.
+     * What a period asks of ONE workplace by its own schedule: the TARGET of the whole period, what is EXPECTED by today (target of every day up to and including today),
+     * hours worked and days-off credit so far, and — given the calendar's work days — what is PLANNED: worked + ALL days-off credit (future ones too) + the calendar days
+     * still to come (a scheduled weekday counts its scheduled hours, any other day 7.5 h; a day off is not counted twice). Null when the workplace has no schedule of
+     * its own. The label may be a grouped name ("DTU"): schedules typed for any of its places count.
      *
-     * @return array{planned:int, expected:int, worked:int, credited:int}|null
+     * @param list<string>|null $calendarDays local dates with a calendar work event for this workplace; null = the calendar is unknown (planned is then null)
+     *
+     * @return array{target:int, expected:int, worked:int, credited:int, creditedAll:int, remaining:?int, planned:?int}|null
      */
-    public function rangePlan(int $userId, string $label, string $from, string $to, string $today): ?array
+    public function rangePlan(int $userId, string $label, string $from, string $to, string $today, ?array $calendarDays = null): ?array
     {
         $raw = null;
-        $rows = [];
         foreach ($this->schedules($userId) as $s) {
             if ($s['place'] !== null && mb_strtolower((string) $this->events->canon($userId, (string) $s['place'])) === mb_strtolower($label)) {
                 $raw ??= $s['place'];
@@ -283,18 +287,30 @@ final class WorkSchedule
             return null;
         }
         $rows = array_values(array_filter($this->schedules($userId), static fn (array $s): bool => $s['place'] !== null && mb_strtolower((string) $s['place']) === mb_strtolower($raw)));
-        $upTo = min($to, $today);
-        $x    = ['worked' => 0, 'credited' => 0, 'target' => 0];
-        foreach ($from <= $upTo ? $this->dayTable($userId, $from, $upTo, $raw, false) : [] as $v) {
-            $x['worked'] += $v['worked']; $x['credited'] += $v['credited']; $x['target'] += $v['target'];
+        $day  = $from <= $to ? $this->dayTable($userId, $from, $to, $raw, false) : [];
+        $x    = ['target' => 0, 'expected' => 0, 'worked' => 0, 'credited' => 0, 'creditedAll' => 0];
+        foreach ($day as $k => $v) {
+            $x['target']      += $v['target'];
+            $x['creditedAll'] += $v['credited'];
+            if ($k <= $today) {
+                $x['expected'] += $v['target'];
+                $x['worked']   += $v['worked'];
+                $x['credited'] += $v['credited'];
+            }
         }
-        $planned = $x['target'];
-        $start   = max($from, (new DateTimeImmutable($today))->modify('+1 day')->format('Y-m-d'));
-        for ($d = new DateTimeImmutable($start), $n = 0; $d->format('Y-m-d') <= $to && $n < 800; $d = $d->modify('+1 day'), $n++) {
-            $planned += self::targetMinutes($rows, $d->format('Y-m-d'), $raw);
+        $remaining = null;
+        if ($calendarDays !== null) {
+            $remaining = 0;
+            foreach (array_unique($calendarDays) as $k) {
+                if ($k <= $today || $k < $from || $k > $to || ($day[$k]['credited'] ?? 0) > 0) {
+                    continue;   // today and the past are what was worked; a day off is already credited
+                }
+                $t = self::targetMinutes($rows, $k, $raw);
+                $remaining += $t > 0 ? $t : (int) round(WorkPlan::HOURS_PER_DAY * 60);
+            }
         }
 
-        return ['planned' => $planned, 'expected' => $x['target'], 'worked' => $x['worked'], 'credited' => $x['credited']];
+        return $x + ['remaining' => $remaining, 'planned' => $remaining === null ? null : $x['worked'] + $x['creditedAll'] + $remaining];
     }
 
     /**

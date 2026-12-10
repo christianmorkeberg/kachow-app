@@ -44,11 +44,12 @@ $events = [
 ];
 $days = WorkPlan::workdays($events, ['DTU', 'Cafe'], 'Arbejde', '', $map);
 check('days per workplace from the work calendar only', ($days['DTU'] ?? []) === ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'] && !isset($days['Cafe']), json_encode($days));
-$plan = WorkPlan::fromCalendar($days, ['DTU' => 20 * 60], '2026-12-01', '2026-12-31', '2026-12-03');
-check('planned = days × 7.5 h, expected = days up to today', $plan[0]['planned'] === 4 * 450 && $plan[0]['expected'] === 3 * 450, json_encode($plan));
-check('balance = worked − expected, with a signed label', $plan[0]['balance'] === 1200 - 1350 && $plan[0]['label'] === '−2h 30m', json_encode($plan));
-check('days outside the period do not count', WorkPlan::fromCalendar($days, [], '2026-12-02', '2026-12-02', '2026-12-10')[0]['planned'] === 450);
-check('a workplace with no days gets no plan', WorkPlan::fromCalendar([], ['Cafe' => 60], '2026-12-01', '2026-12-31', '2026-12-10') === []);
+$plan = WorkPlan::fromCalendar($days, ['DTU' => 20 * 60], '2026-12-01', '2026-12-31');
+check('no target: planned = calendar days × 7.5 h, nothing to be behind on', $plan[0]['planned'] === 4 * 450 && $plan[0]['target'] === null && $plan[0]['balance'] === null && $plan[0]['projected'] === null && $plan[0]['worked'] === 1200, json_encode($plan));
+check('days outside the period do not count', WorkPlan::fromCalendar($days, [], '2026-12-02', '2026-12-02')[0]['planned'] === 450);
+check('a workplace with no days gets no plan', WorkPlan::fromCalendar([], ['Cafe' => 60], '2026-12-01', '2026-12-31') === []);
+$e = WorkPlan::entry('X', 'schedule', 6000, 5800, 3000, 2500, 100);
+check('entry: balance now = worked + credited − expected; projected = planned − target', $e['balance'] === -400 && $e['projected'] === -200 && $e['projected_label'] === '−3h 20m', json_encode($e));
 
 // ---- grouping through the data layer + schedule plan (sqlite)
 if (!extension_loaded('pdo_sqlite')) {
@@ -88,22 +89,27 @@ $sumOne = $events->summary(1, 'today', '2026-12-01', 'DTU', '2026-12-31')['card'
 check('filtering by the group name finds all its places', ($sumOne['total_minutes'] ?? 0) === 720, json_encode($sumOne['total_minutes'] ?? null));
 check('known places are grouped', $events->knownPlaces(1) === ['DTU', 'Cafe'] || $events->knownPlaces(1) === ['Cafe', 'DTU'], json_encode($events->knownPlaces(1)));
 
-// A schedule for DTU: 7.5 h Mon–Fri from 1 Dec.
+// A schedule for DTU: 7.5 h Mon–Fri from 1 Dec; Thu 24 and Fri 25 Dec are days off (credited in advance); the calendar lines up 7 Dec–11 Dec and 14–15 Dec.
 $ws->setSchedule(1, '2026-12-01', [1 => 7.5, 2 => 7.5, 3 => 7.5, 4 => 7.5, 5 => 7.5], 'DTU');
-$rp = $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-03');
-check('schedule plan: expected 3 days, planned the whole month', $rp !== null && $rp['expected'] === 3 * 450 && $rp['planned'] === 23 * 450 && $rp['worked'] === 720, json_encode($rp));
-check('a workplace without a schedule has no schedule plan', $ws->rangePlan(1, 'Cafe', '2026-12-01', '2026-12-31', '2026-12-03') === null);
-$all = WorkPlan::build($events, $ws, $us, 1, ['DTU', 'Cafe'], ['DTU' => 720, 'Cafe' => 60], '2026-12-01', '2026-12-31', '2026-12-03');
-check('build: DTU from its schedule, Cafe (no schedule, no calendar) has no plan', count($all) === 1 && $all[0]['place'] === 'DTU' && $all[0]['source'] === 'schedule', json_encode($all));
+$ws->addAbsences(1, ['2026-12-24', '2026-12-25'], 'holiday', null, 'DTU');
+$cal = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14', '2026-12-15', '2026-12-25'];
+$rp  = $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', $cal);
+check('target = the whole month, expected = up to and including today', $rp !== null && $rp['target'] === 23 * 450 && $rp['expected'] === 8 * 450, json_encode($rp));
+check('days off in the future are credited in advance', $rp['creditedAll'] === 2 * 450 && $rp['credited'] === 0, json_encode($rp));
+check('planned = worked + days off + calendar days still to come (not today, not a day off)', $rp['remaining'] === 3 * 450 && $rp['planned'] === 720 + 900 + 3 * 450, json_encode($rp));
+check('an unknown calendar leaves planned unknown', $ws->rangePlan(1, 'DTU', '2026-12-01', '2026-12-31', '2026-12-10', null)['planned'] === null);
+check('a workplace without a schedule has no schedule plan', $ws->rangePlan(1, 'Cafe', '2026-12-01', '2026-12-31', '2026-12-10') === null);
+$all = WorkPlan::build($events, $ws, $us, 1, ['DTU', 'Cafe'], ['DTU' => 720, 'Cafe' => 60], '2026-12-01', '2026-12-31', '2026-12-10');
+check('build without a calendar connection: DTU keeps its target, Cafe has no plan', count($all) === 1 && $all[0]['place'] === 'DTU' && $all[0]['source'] === 'schedule' && $all[0]['target'] === 23 * 450 && $all[0]['planned'] === null, json_encode($all));
 
-    // The whole card: a month overview carries the plan, a single day does not.
+// The whole card: a month overview carries the plan, a single day does not.
 $first = (new DateTimeImmutable('now', new DateTimeZone('Europe/Copenhagen')))->modify('first day of this month')->format('Y-m-d');
 $ws->setSchedule(1, $first, [1 => 7.5, 2 => 7.5, 3 => 7.5, 4 => 7.5, 5 => 7.5], 'DTU');
 $punch($first, '08:00', '12:00', 'DTU Lyngby');
 $last = (new DateTimeImmutable($first))->modify('last day of this month')->format('Y-m-d');
 $card = $events->overview(1, ['scope' => 'today', 'date' => $first, 'to' => $last]);
 $pl   = array_values(array_filter($card['plan'] ?? [], static fn (array $e): bool => $e['place'] === 'DTU'));
-check('month overview carries the DTU plan from its schedule', count($pl) === 1 && $pl[0]['source'] === 'schedule' && $pl[0]['planned'] >= $pl[0]['expected'] && $pl[0]['worked'] >= 240, json_encode($card['plan'] ?? null));
+check('month overview carries the DTU plan from its schedule', count($pl) === 1 && $pl[0]['source'] === 'schedule' && $pl[0]['target'] >= $pl[0]['expected'] && $pl[0]['worked'] >= 240, json_encode($card['plan'] ?? null));
 check('a single day carries no plan', !isset($events->overview(1, ['period' => 'today'])['plan']));
 
 echo "\n{$pass} passed, {$fail} failed\n";
