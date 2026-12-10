@@ -30,13 +30,16 @@ final class EnergiDataService
      */
     public function spotPrices(string $area, string $startDk, string $endDk): array
     {
+        // 4 slots an hour (15-minute prices); the row cap must cover the whole range, or a long one (the appliance cards look 30 days back) is cut off long before today.
+        $secs  = max(0, (int) strtotime($endDk . ' UTC') - (int) strtotime($startDk . ' UTC'));
+        $limit = max(500, (int) ceil($secs / 900) + 100);
         $data = $this->getJson('DayAheadPrices', [
             'start'   => $startDk,
             'end'     => $endDk,
             'filter'  => json_encode(['PriceArea' => [$area]], JSON_THROW_ON_ERROR),
             'sort'    => 'TimeUTC asc',
             'columns' => 'TimeUTC,DayAheadPriceDKK',
-            'limit'   => '500',
+            'limit'   => (string) $limit,
         ]);
         $rows = [];
         foreach ($data['records'] ?? [] as $r) {

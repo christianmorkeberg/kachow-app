@@ -72,5 +72,15 @@ check('API down -> friendly error', isset($down->execute([], 1)['error']));
 $noTariff = new PowerPrices(new EnergiDataService(static fn (string $u): array => str_contains($u, 'DayAheadPrices') ? [200, json_encode(['records' => $spotRows])] : [200, json_encode(['records' => []])]));
 check('missing tariffs flagged incomplete', $noTariff->hours($now, new DateTimeImmutable('2026-10-30 07:00', $tz))['incomplete'] === true);
 
+echo "5) long ranges are not cut off\n";
+$seen = [];
+$spy  = new EnergiDataService(static function (string $u) use (&$seen): array { if (str_contains($u, 'DayAheadPrices')) { $seen[] = $u; } return [200, json_encode(['records' => []])]; });
+$spy->spotPrices('DK2', '2026-11-10T10:00', '2026-12-12T10:00');
+preg_match('/limit=(\d+)/', $seen[0] ?? '', $m);
+check('32 days of 15-minute prices fit the row cap', (int) ($m[1] ?? 0) >= 32 * 96, $m[1] ?? 'none');
+$spy->spotPrices('DK2', '2026-12-10T10:00', '2026-12-11T10:00');
+preg_match('/limit=(\d+)/', $seen[1] ?? '', $m);
+check('a short range keeps the default cap', (int) ($m[1] ?? 0) === 500, $m[1] ?? 'none');
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);
