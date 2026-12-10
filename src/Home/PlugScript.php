@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Home;
 
 /**
- * The script that goes on each Shelly smart plug (the plug's web page → Scripts): once a minute it reads the plug's own meter (Shelly.GetStatus → the component with apower watts, aenergy.total
- * Wh, output, voltage) and calls api/plug-hook.php with it, naming itself by its own device id — so the SAME script (and token) goes on every plug and nothing has to
+ * The script that goes on each Shelly smart plug (the plug's web page → Scripts): every 10 seconds it reads the plug's own meter (Shelly.GetStatus → the component with apower watts, aenergy.total
+ * Wh, output, voltage) and calls api/plug-hook.php with it (the answer can switch the plug on/off for the assistant), naming itself by its own device id — so the SAME script (and token) goes on every plug and nothing has to
  * be edited per plug. mJS (Shelly's JavaScript): no arrow functions or template strings. The token is the user's private 'shelly' token (it only lets the holder post readings).
  */
 final class PlugScript
@@ -51,7 +51,18 @@ function report() {
       busy = false;
       if (ec2 !== 0 || !r) { print("kachow: send failed", ec2, em2); }
       else if (r.code !== 200) { print("kachow: the server answered", r.code); }
-      else { print("kachow: sent", m.apower, "W - the server answered 200"); }
+      else {
+        print("kachow: sent", m.apower, "W - the server answered 200");
+        // The answer can carry a command from the assistant: {"set":1} = switch on, {"set":0} = switch off. Report again right after so it is confirmed quickly.
+        let a = null;
+        try { a = JSON.parse(r.body); } catch (e) { a = null; }
+        if (a && (a.set === 0 || a.set === 1)) {
+          Shelly.call("Switch.Set", { id: 0, on: a.set === 1 }, function (res, ec3, em3) {
+            if (ec3 !== 0) { print("kachow: could not switch", ec3, em3); } else { print("kachow: switched", a.set === 1 ? "on" : "off"); }
+            Timer.set(500, false, report);
+          });
+        }
+      }
     });
   });
 }

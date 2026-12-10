@@ -54,6 +54,9 @@ final class PlugPower
         if ($watts < 0 || $watts > 6000) {
             return ['ok' => false, 'error' => 'implausible watts'];
         }
+        if ($on !== null) {
+            $this->confirmSwitch($userId, $plug, $on);
+        }
         $ts = $atTs !== null && $atTs > 1_000_000_000 && $atTs <= time() + 300 ? $atTs : time();
         try {
             // The plug reports every ~10 s so the card can be live; the history keeps a row only when the power moved (more than 5 W / 5 %), the plug was switched,
@@ -79,6 +82,66 @@ final class PlugPower
         }
 
         return ['ok' => true];
+    }
+
+    /** A switch command stops being handed to the plug after this many seconds (the plug was off the network; do not surprise anyone later). */
+    private const COMMAND_TTL = 600;
+
+    /** Asks a plug to switch: it is picked up by the plug's next report (within ~10 s). Older unfinished commands for it are dropped. Null when the table is missing. */
+    public function requestSwitch(int $userId, string $plug, bool $on): ?int
+    {
+        if (!self::validPlug($plug)) {
+            return null;
+        }
+        try {
+            $this->db->prepare('UPDATE plug_commands SET done_at = :n WHERE user_id = :u AND plug = :p AND done_at IS NULL')->execute([':n' => gmdate('Y-m-d H:i:s'), ':u' => $userId, ':p' => $plug]);
+            $this->db->prepare('INSERT INTO plug_commands (user_id, plug, want_on, created_at) VALUES (:u, :p, :w, :n)')->execute([':u' => $userId, ':p' => $plug, ':w' => $on ? 1 : 0, ':n' => gmdate('Y-m-d H:i:s')]);
+
+            return (int) $this->db->lastInsertId();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** The state a plug should be switched to now (the newest unfinished command, at most 10 minutes old), or null. */
+    public function pendingSwitch(int $userId, string $plug): ?bool
+    {
+        try {
+            $st = $this->db->prepare(
+                'SELECT want_on FROM plug_commands WHERE user_id = :u AND plug = :p AND done_at IS NULL AND created_at >= :since ORDER BY id DESC LIMIT 1'
+            );
+            $st->execute([':u' => $userId, ':p' => $plug, ':since' => gmdate('Y-m-d H:i:s', time() - self::COMMAND_TTL)]);
+            $v = $st->fetchColumn();
+
+            return $v === false ? null : (bool) (int) $v;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** True once the plug has reported the state the command asked for. */
+    public function switchDone(int $userId, int $commandId): bool
+    {
+        try {
+            $st = $this->db->prepare('SELECT done_at FROM plug_commands WHERE id = :id AND user_id = :u');
+            $st->execute([':id' => $commandId, ':u' => $userId]);
+            $v = $st->fetchColumn();
+
+            return $v !== false && $v !== null;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** A plug reported its switch state: any command asking for exactly that state is finished. */
+    private function confirmSwitch(int $userId, string $plug, bool $on): void
+    {
+        try {
+            $this->db->prepare('UPDATE plug_commands SET done_at = :n WHERE user_id = :u AND plug = :p AND done_at IS NULL AND want_on = :w')
+                ->execute([':n' => gmdate('Y-m-d H:i:s'), ':u' => $userId, ':p' => $plug, ':w' => $on ? 1 : 0]);
+        } catch (\Throwable) {
+            // no command table yet
+        }
     }
 
     /** Gives a plug a name ("Dryer"); an empty name goes back to the default. */

@@ -21,7 +21,7 @@ final class GetPlugScript implements Tool
 
     public function description(): string
     {
-        return 'Gives the user a LINK to the script to install on their Shelly smart plugs (each plug\'s web page → Scripts) so the plugs report their power use to the server — needed for get_plug_power. '
+        return 'Gives the user a LINK to the script (it also lets the assistant switch the plug on/off, set_plug) to install on their Shelly smart plugs (each plug\'s web page → Scripts) so the plugs report their power use to the server — needed for get_plug_power. '
             . 'Use when they ask how to set up / connect / monitor the plugs. Give them the link (script_url) and the steps. NEVER paste or retype the script in the chat: chat formatting removes underscores and the script then silently '
             . 'does nothing — the link serves it as plain text. The link contains a private token; do not repeat it elsewhere.';
     }

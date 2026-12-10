@@ -196,6 +196,7 @@ final class ToolRegistry
         $plugPower = new \App\Home\PlugPower();
         $registry->register(new GetPlugPower($plugPower, new PowerPrices(new EnergiDataService())));
         $registry->register(new NamePlug($plugPower));
+        $registry->register(new SetPlug($plugPower));
         $registry->register(new SetNotificationBanner(new \App\Data\NotificationPrefs()));
         $registry->register(new NameProgramme($plugPower));
         $registry->register(new GetPlugProfile($plugPower, new PowerPrices(new EnergiDataService())));
