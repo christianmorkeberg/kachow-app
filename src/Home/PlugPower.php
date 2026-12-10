@@ -87,7 +87,7 @@ final class PlugPower
     /** A switch command stops being handed to the plug after this many seconds (the plug was off the network; do not surprise anyone later). */
     private const COMMAND_TTL = 600;
 
-    /** Asks a plug to switch: it is picked up by the plug's next report (within ~10 s). Older unfinished commands for it are dropped. Null when the table is missing. */
+    /** Asks a plug to switch: it is picked up by the plug's next report (within ~2 s). Older unfinished commands for it are dropped. Null when the table is missing. */
     public function requestSwitch(int $userId, string $plug, bool $on): ?int
     {
         if (!self::validPlug($plug)) {

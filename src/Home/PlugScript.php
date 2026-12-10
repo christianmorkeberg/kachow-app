@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Home;
 
 /**
- * The script that goes on each Shelly smart plug (the plug's web page → Scripts): every 10 seconds it reads the plug's own meter (Shelly.GetStatus → the component with apower watts, aenergy.total
+ * The script that goes on each Shelly smart plug (the plug's web page → Scripts): every 2 seconds it reads the plug's own meter (Shelly.GetStatus → the component with apower watts, aenergy.total
  * Wh, output, voltage) and calls api/plug-hook.php with it (the answer can switch the plug on/off for the assistant), naming itself by its own device id — so the SAME script (and token) goes on every plug and nothing has to
  * be edited per plug. mJS (Shelly's JavaScript): no arrow functions or template strings. The token is the user's private 'shelly' token (it only lets the holder post readings).
  */
@@ -19,7 +19,7 @@ final class PlugScript
 // Kachow: reports this plug's power use to the server once a minute. Private: it contains your token — do not share or paste it anywhere public.
 let HOOK = "{$hook}";
 let SSL = "ca.pem";   // if the console says the TLS check failed, change this to "*" (no certificate check)
-let EVERY_MS = 10000;   // every 10 s: the card is live; the server keeps a row only when the power changed or a minute has passed
+let EVERY_MS = 2000;   // every 2 s: the card is live and a switch from the assistant is picked up within ~2 s; the server keeps a row only when the power changed or a minute has passed
 let ID = Shelly.getDeviceInfo().id;
 let busy = false;
 

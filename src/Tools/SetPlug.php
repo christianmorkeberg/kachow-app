@@ -6,7 +6,7 @@ namespace App\Tools;
 
 use App\Home\PlugPower;
 
-/** Tool: switch a smart plug on or off. Works through the plug's own script, which picks the command up on its next report (within ~10 s). */
+/** Tool: switch a smart plug on or off. Works through the plug's own script, which picks the command up on its next report (within ~2 s). */
 final class SetPlug implements Tool
 {
     /** How long to wait for the plug to confirm before answering "sent, not confirmed yet". */
@@ -24,7 +24,7 @@ final class SetPlug implements Tool
     public function description(): string
     {
         return 'Switches a smart plug on or off — "turn off the dryer plug", "switch the lamp on". `plug` is its name or the end of its id (get_plug_power lists them); `state` is on or off. '
-            . 'The plug picks the command up within about 10 seconds and the tool waits for it to confirm; tell the user what really happened (confirmed, or sent but not confirmed). '
+            . 'The plug picks the command up within about 2 seconds and the tool waits for it to confirm; tell the user what really happened (confirmed, or sent but not confirmed). '
             . 'Switching off cuts the power: if the plug is named like a freezer, fridge, server, router or anything that must stay on, or it is drawing power right now (a run in progress), ask first unless the user clearly meant it. '
             . 'If it is never confirmed, the plug may be offline or still run the old script (get_plug_script has the new one).';
     }
