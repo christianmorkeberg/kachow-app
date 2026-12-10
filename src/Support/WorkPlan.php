@@ -132,13 +132,14 @@ final class WorkPlan
      *
      * @return array<string, mixed>
      */
-    public static function entry(string $place, string $source, ?int $target, ?int $planned, ?int $expected, int $worked, int $credited): array
+    public static function entry(string $place, string $source, ?int $target, ?int $planned, ?int $expected, int $worked, int $credited, ?int $creditedAll = null, ?int $remaining = null): array
     {
         $balance   = $expected !== null ? $worked + $credited - $expected : null;
         $projected = $target !== null && $planned !== null ? $planned - $target : null;
 
         return ['place' => $place, 'source' => $source, 'target' => $target, 'planned' => $planned, 'expected' => $expected, 'worked' => $worked, 'credited' => $credited,
             'balance' => $balance, 'label' => $balance !== null ? WorkSchedule::signed($balance) : null,
+            'credited_all' => $creditedAll, 'remaining' => $remaining,
             'projected' => $projected, 'projected_label' => $projected !== null ? WorkSchedule::signed($projected) : null];
     }
 
@@ -169,7 +170,7 @@ final class WorkPlan
                 $r = null;
             }
             if ($r !== null) {
-                $out[] = self::entry($p, 'schedule', $r['target'], $r['planned'], $r['expected'], $r['worked'], $r['credited']);
+                $out[] = self::entry($p, 'schedule', $r['target'], $r['planned'], $r['expected'], $r['worked'], $r['credited'], $r['creditedAll'], $r['remaining']);
             } else {
                 $left[] = $p;
             }
