@@ -42,6 +42,37 @@ final class NotificationPrefs
         $stmt->execute([':u' => $userId, ':t' => $type, ':e' => $enabled ? 1 : 0]);
     }
 
+    /** The banner-capable types this user wants shown as a banner. Empty when the column is missing (migration not run). @return list<string> */
+    public function bannerTypes(int $userId): array
+    {
+        try {
+            $stmt = $this->db->prepare('SELECT type_key FROM notification_prefs WHERE user_id = :u AND banner = 1');
+            $stmt->execute([':u' => $userId]);
+
+            return array_values(array_filter(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)), [NotificationTypes::class, 'supportsBanner']));
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** Turns the banner for a type on or off, leaving the push preference as it was. False when the column is missing. */
+    public function setBanner(int $userId, string $type, bool $on): bool
+    {
+        if (!NotificationTypes::supportsBanner($type)) {
+            return false;
+        }
+        try {
+            $stmt = $this->db->prepare(
+                'INSERT INTO notification_prefs (user_id, type_key, enabled, banner) VALUES (:u, :t, :e, :b)
+                 ON DUPLICATE KEY UPDATE banner = VALUES(banner)'
+            );
+
+            return $stmt->execute([':u' => $userId, ':t' => $type, ':e' => NotificationTypes::defaultEnabled($type) ? 1 : 0, ':b' => $on ? 1 : 0]);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /**
      * The full catalogue for a user with their effective enabled state — what the
      * settings UI renders (developer-only types only for an admin).

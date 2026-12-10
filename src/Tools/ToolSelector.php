@@ -154,7 +154,7 @@ final class ToolSelector
             'get_stays', 'get_trips', 'suggest_places',
         ],
         'settings' => [
-            'get_settings', 'update_setting', 'get_appearance',
+            'get_settings', 'update_setting', 'get_appearance', 'set_notification_banner',
         ],
         // Meta "what can you do / how does X work" questions → the capability-reference tool.
         'help' => [
@@ -447,7 +447,7 @@ final class ToolSelector
             'på kortet', 'kort over', 'min rute', 'mine bevægelser', 'positionsdata',
         ],
         'settings' => [
-            'setting', 'settings', 'preference', 'configure', 'which calendar', 'work calendar',
+            'setting', 'settings', 'banner', 'preference', 'configure', 'which calendar', 'work calendar',
             'use my calendar', 'change calendar', 'calendar for work', 'calendar name',
             // personality / tone dial (the `personality` setting: off/subtle/full)
             'personality', 'your tone', 'tone down', 'tone it down', 'be neutral', 'more neutral', 'hype gym',

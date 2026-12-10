@@ -32,7 +32,7 @@ final class NotificationTypes
     public const FOLLOW_UP = 'follow_up';
     public const RECRUITER = 'recruiter';
 
-    /** @var array<string, array{label:string, description:string, default:bool, admin?:bool}> */
+    /** @var array<string, array{label:string, description:string, default:bool, admin?:bool, banner?:bool}> */
     private const CATALOGUE = [
         // A recruiter opened one of the links to the recruiter chat, or left a message there (App\Recruiter). Developer/owner only.
         self::RECRUITER => [
@@ -102,6 +102,7 @@ final class NotificationTypes
             'description' => 'A heads-up when no position has arrived for several hours during the day, so a '
                 . 'stopped OwnTracks is caught the same day instead of leaving a hole in your timeline.',
             'default'     => true,
+            'banner'      => true,
         ],
         // Sent by a scheduled task's own run (bin/scheduled-tasks-cron.php), via the
         // notify_me tool, only when that run actually found something worth reporting.
@@ -141,6 +142,7 @@ final class NotificationTypes
             'description' => 'A heads-up when your Pico home agent has been silent for more than 20 minutes (power, router or Wi-Fi), so lights, '
                 . 'thermostats and routines that need it do not quietly stop working.',
             'default'     => true,
+            'banner'      => true,
         ],
         // Sent by api/report.php when a user flags a message ("report to developer"). Replaces the
         // e-mail to the developer; only admins are ever sent it, so only admins see the toggle.
@@ -185,6 +187,18 @@ final class NotificationTypes
     public static function isAdminOnly(string $key): bool
     {
         return (self::CATALOGUE[$key]['admin'] ?? false) === true;
+    }
+
+    /** Types that can also be shown as a banner at the top of the app while the problem lasts (see App\Support\SystemBanners). */
+    public static function supportsBanner(string $key): bool
+    {
+        return (self::CATALOGUE[$key]['banner'] ?? false) === true;
+    }
+
+    /** @return list<string> */
+    public static function bannerKeys(): array
+    {
+        return array_values(array_filter(array_keys(self::CATALOGUE), static fn (string $k): bool => self::supportsBanner($k)));
     }
 
     public static function defaultEnabled(string $key): bool
