@@ -50,10 +50,10 @@ final class Discogs
     {
         $url = self::BASE . '/database/search?type=release&per_page=5&q=' . rawurlencode($query);
 
-        [$status, $body] = ($this->transport)($url, [
+        [$status, $body] = \App\Support\RetryHttp::run(fn (): array => ($this->transport)($url, [
             'Authorization: Discogs token=' . $this->token,
             'User-Agent: ' . $this->userAgent,
-        ]);
+        ]));
 
         if ($status < 200 || $status >= 300) {
             return null;

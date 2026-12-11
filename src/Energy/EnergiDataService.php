@@ -17,10 +17,13 @@ final class EnergiDataService
 
     /** @var callable(string):array{0:int,1:string} */
     private $transport;
+    /** @var callable(int):void */
+    private $sleep;
 
-    public function __construct(?callable $transport = null)
+    public function __construct(?callable $transport = null, ?callable $sleep = null)
     {
         $this->transport = $transport ?? [$this, 'curlGet'];
+        $this->sleep     = $sleep ?? static function (int $s): void { sleep($s); };
     }
 
     /**
@@ -89,7 +92,8 @@ final class EnergiDataService
     /** @param array<string, string> $query @return array<string, mixed> */
     private function getJson(string $dataset, array $query): array
     {
-        [$status, $body] = ($this->transport)(self::BASE . $dataset . '?' . http_build_query($query));
+        $url = self::BASE . $dataset . '?' . http_build_query($query);
+        [$status, $body] = \App\Support\RetryHttp::run(fn (): array => ($this->transport)($url), [429, 502, 503, 504], $this->sleep);
         $data = json_decode($body, true);
         if ($status !== 200 || !is_array($data)) {
             throw new RuntimeException('Energi Data Service ' . $dataset . ' failed (HTTP ' . $status . ')');

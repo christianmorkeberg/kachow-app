@@ -125,7 +125,7 @@ final class PoiNames
         ]);
 
         try {
-            [$status, $body] = ($this->transport)($url);
+            [$status, $body] = \App\Support\RetryHttp::run(fn (): array => ($this->transport)($url));
         } catch (Throwable $e) {
             return null;
         }

@@ -97,6 +97,14 @@ final class MsGraph
 
         $body   = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        foreach (\App\Support\RetryHttp::WAITS as $wait) {
+            if ($body === false || $status !== 429) {
+                break;   // only a 429 (nothing was processed) is safe to repeat for any method
+            }
+            sleep($wait);
+            $body   = curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        }
         $err    = curl_error($ch);
         curl_close($ch);
 

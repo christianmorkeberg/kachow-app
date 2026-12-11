@@ -82,5 +82,21 @@ $spy->spotPrices('DK2', '2026-12-10T10:00', '2026-12-11T10:00');
 preg_match('/limit=(\d+)/', $seen[1] ?? '', $m);
 check('a short range keeps the default cap', (int) ($m[1] ?? 0) === 500, $m[1] ?? 'none');
 
+echo "6) a 429 is retried, not given up on\n";
+$calls = 0; $waits = [];
+$flaky = new EnergiDataService(static function (string $u) use (&$calls): array { $calls++; return $calls <= 2 ? [429, '{"message":"too many requests"}'] : [200, json_encode(['records' => [['TimeUTC' => '2026-12-11T10:00:00', 'DayAheadPriceDKK' => 500.0]]])]; }, static function (int $s) use (&$waits): void { $waits[] = $s; });
+$rows = $flaky->spotPrices('DK2', '2026-12-11T10:00', '2026-12-11T12:00');
+check('two 429s then success: the prices come back', count($rows) === 1 && $calls === 3, 'calls ' . $calls);
+check('it waits a little longer each time', $waits === [1, 2], json_encode($waits));
+$calls = 0; $waits = [];
+$dead = new EnergiDataService(static function (string $u) use (&$calls): array { $calls++; return [429, '{}']; }, static function (int $s) use (&$waits): void { $waits[] = $s; });
+$threw = false;
+try { $dead->spotPrices('DK2', '2026-12-11T10:00', '2026-12-11T12:00'); } catch (RuntimeException $e) { $threw = str_contains($e->getMessage(), '429'); }
+check('a 429 that never clears gives up after 4 tries with the status in the message', $threw && $calls === 4 && $waits === [1, 2, 4], 'calls ' . $calls);
+$calls = 0;
+$bad = new EnergiDataService(static function (string $u) use (&$calls): array { $calls++; return [400, '{}']; }, static fn (int $s) => null);
+try { $bad->spotPrices('DK2', '2026-12-11T10:00', '2026-12-11T12:00'); } catch (RuntimeException) { }
+check('other errors are not retried', $calls === 1);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

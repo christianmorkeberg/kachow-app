@@ -43,7 +43,7 @@ final class LiveTokens
             'newSessionExpireTime' => $now->modify('+' . $startWithinSeconds . ' seconds')->format('Y-m-d\TH:i:s\Z'),
         ], JSON_UNESCAPED_SLASHES);
 
-        [$status, $raw] = ($this->post)(self::URL, ['Content-Type: application/json', 'x-goog-api-key: ' . $this->apiKey], (string) $body);
+        [$status, $raw] = \App\Support\RetryHttp::run(fn (): array => ($this->post)(self::URL, ['Content-Type: application/json', 'x-goog-api-key: ' . $this->apiKey], (string) $body), [429]);
         $data = json_decode($raw, true);
         if ($status < 200 || $status >= 300) {
             $msg = is_array($data) && isset($data['error']['message']) ? (string) $data['error']['message'] : mb_substr($raw, 0, 300);
