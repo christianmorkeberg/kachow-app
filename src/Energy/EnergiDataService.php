@@ -20,7 +20,10 @@ final class EnergiDataService
     /** @var callable(int):void */
     private $sleep;
 
-    public function __construct(?callable $transport = null, ?callable $sleep = null, private ?SpotPriceStore $store = null)
+    /** How long the tariff lists are reused (they change a few times a year, so a day is safe); a failing web service falls back to the last copy however old. */
+    private const TARIFF_TTL = 86400;
+
+    public function __construct(?callable $transport = null, ?callable $sleep = null, private ?SpotPriceStore $store = null, private ?string $cacheDir = null)
     {
         $this->transport = $transport ?? [$this, 'curlGet'];
         $this->sleep     = $sleep ?? static function (int $s): void { sleep($s); };
@@ -98,6 +101,37 @@ final class EnergiDataService
      * @return list<array{code:string, from:string, to:string, prices:list<float>}> from/to = Danish local "Y-m-d\TH:i:s"
      */
     public function priceList(string $gln, array $codes): array
+    {
+        // Tariffs hardly ever change, yet every card refresh asked for them live (and a throttled answer meant seconds of waiting): keep them in a file for a day.
+        $file = $this->cacheDir === null ? null : rtrim($this->cacheDir, '/') . '/kachow-tariffs-' . md5($gln . '|' . implode(',', $codes)) . '.json';
+        if ($file !== null && is_file($file) && time() - (int) filemtime($file) < self::TARIFF_TTL) {
+            $cached = json_decode((string) @file_get_contents($file), true);
+            if (is_array($cached) && $cached !== []) {
+                return $cached;
+            }
+        }
+        try {
+            $rows = $this->fetchPriceList($gln, $codes);
+        } catch (\Throwable $e) {
+            $old = $file !== null && is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
+            if (is_array($old) && $old !== []) {
+                return $old;    // the web service is not answering: the last copy of the tariffs is better than none
+            }
+            throw $e;
+        }
+        if ($file !== null && $rows !== []) {
+            @file_put_contents($file, json_encode($rows), LOCK_EX);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param list<string> $codes
+     *
+     * @return list<array{code:string, from:string, to:string, prices:list<float>}>
+     */
+    private function fetchPriceList(string $gln, array $codes): array
     {
         $data = $this->getJson('DatahubPricelist', [
             'filter' => json_encode(['GLN_Number' => [$gln], 'ChargeTypeCode' => $codes], JSON_THROW_ON_ERROR),

@@ -17,8 +17,10 @@ final class PlugPrices
      */
     public static function map(PowerPrices $prices, DateTimeImmutable $from, DateTimeImmutable $to): array
     {
-        $file   = sys_get_temp_dir() . '/kachow-plug-prices-' . md5($from->format('c') . '|' . (int) floor($to->getTimestamp() / 3600)) . '.json';
-        $needTs = (int) (floor($to->getTimestamp() / 3600) * 3600);
+        // The key carries the user's supplier markup, so two users (or a changed setting) never share prices.
+        $file   = sys_get_temp_dir() . '/kachow-plug-prices-' . md5($from->format('c') . '|' . (int) floor($to->getTimestamp() / 3600) . '|' . $prices->markup()) . '.json';
+        // Prices are only published up to about tomorrow evening, so a range reaching two days ahead can never be "covered": ask only that they reach the present hour.
+        $needTs = min((int) (floor($to->getTimestamp() / 3600) * 3600), (int) (floor(time() / 3600) * 3600));
         $cached = is_file($file) && time() - (int) filemtime($file) < 600 ? json_decode((string) file_get_contents($file), true) : null;
         if (is_array($cached) && $cached !== [] && max(array_map('intval', array_keys($cached))) >= $needTs - 3600) {
             return array_map('floatval', array_combine(array_map('intval', array_keys($cached)), array_values($cached)));

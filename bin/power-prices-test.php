@@ -134,5 +134,23 @@ check('another user is unaffected', abs($mk->forUser(2)->hours($now, new DateTim
 check('the shared service is not changed by forUser', abs($mk->hours($now, new DateTimeImmutable('2026-10-30 07:00', $tz))['hours'][0]['total'] - 2.025) < 0.001);
 check('parsing: "12.5" / "12,5" / junk / negative / huge', PowerPrices::markupFromSetting('12.5') === 0.125 && PowerPrices::markupFromSetting('12,5') === 0.125 && PowerPrices::markupFromSetting('abc') === 0.0 && PowerPrices::markupFromSetting('-4') === 0.0 && PowerPrices::markupFromSetting('9999') === 5.0 && PowerPrices::markupFromSetting(null) === 0.0);
 
+echo "9) tariffs are kept, not asked for on every look\n";
+$dir = sys_get_temp_dir() . '/kachow-tariff-test-' . getmypid();
+@mkdir($dir);
+$tcalls = 0; $tdown = false;
+$tsvc = new EnergiDataService(static function (string $u) use (&$tcalls, &$tdown, $transport): array { $tcalls++; return $tdown ? [429, '{}'] : $transport($u); }, static fn (int $s) => null, null, $dir);
+$t1 = $tsvc->priceList('5790000705689', ['DT_C_01']);
+$t2 = $tsvc->priceList('5790000705689', ['DT_C_01']);
+check('second look at the tariffs makes no web request', $tcalls === 1 && $t1 === $t2 && $t1 !== [], (string) $tcalls);
+foreach (glob($dir . '/*') ?: [] as $f) { touch($f, time() - 90000); }
+$tdown = true;
+$t3 = $tsvc->priceList('5790000705689', ['DT_C_01']);
+check('older than a day and the web service down: the last copy is used, not an error', $t3 === $t1);
+$threw = false;
+try { $tsvc->priceList('5790000999999', ['DT_C_01']); } catch (RuntimeException) { $threw = true; }
+check('nothing kept and the web service down: the error is raised', $threw);
+foreach (glob($dir . '/*') ?: [] as $f) { @unlink($f); }
+@rmdir($dir);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

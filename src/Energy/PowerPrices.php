@@ -48,6 +48,12 @@ final class PowerPrices
         return is_finite($v) ? max(0.0, min(500.0, $v)) / 100.0 : 0.0;
     }
 
+    /** The supplier markup in use, DKK per kWh excl. VAT. */
+    public function markup(): float
+    {
+        return $this->supplierMarkup;
+    }
+
     /** These prices with the given user's own supplier markup added (the electricity company's per-kWh add-on); itself when there is no setting. */
     public function forUser(int $userId): self
     {
