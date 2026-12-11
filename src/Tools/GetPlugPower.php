@@ -35,7 +35,7 @@ final class GetPlugPower implements Tool
             'type'       => 'object',
             'properties' => [
                 'period' => ['type' => 'string', 'enum' => ['today', 'yesterday', 'week', 'month'], 'description' => 'Default today.'],
-                'plug'   => ['type' => 'string', 'description' => 'One plug: its name or the end of its id. Omit for all.'],
+                'plug'   => ['type' => 'string', 'description' => 'One plug: its name or the end of its id. Omit for all. With one plug the answer also has its last-30-days statistics (uses per day, kWh and kr per use, standby draw).'],
             ],
         ];
     }
@@ -45,6 +45,7 @@ final class GetPlugPower implements Tool
         $period = in_array($arguments['period'] ?? '', ['today', 'yesterday', 'week', 'month'], true) ? (string) $arguments['period'] : 'today';
         $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => \App\Home\PlugPrices::map($this->prices->forUser($userId), $from, $to);
         $card = $this->plugs->card($userId, $period, $priceFor);
+        $stats = null;
         if (($arguments['plug'] ?? '') !== '' && $card['plugs'] !== []) {
             $key = PlugPower::match($card['plugs'], (string) $arguments['plug']);
             if ($key === null) {
@@ -54,6 +55,7 @@ final class GetPlugPower implements Tool
             $card['total_kwh'] = $card['plugs'][0]['kwh'];
             $card['total_cost'] = $card['plugs'][0]['cost'];
             $card['live_watts'] = $card['plugs'][0]['age_s'] < 600 && $card['plugs'][0]['on'] !== false ? $card['plugs'][0]['watts'] : 0.0;
+            $stats = $this->plugs->stats($userId, $key, $priceFor);   // one plug asked for: also its last-30-days statistics (uses, standby, when it is used)
         }
         if ($card['setup'] !== null) {
             return ['plugs' => [], 'note' => $card['setup'] === 'no_tables'
@@ -70,6 +72,11 @@ final class GetPlugPower implements Tool
                 'name' => $p['label'], 'id' => $p['plug'], 'watts_now' => $p['watts'], 'on' => $p['on'], 'last_report_seconds_ago' => $p['age_s'],
                 'kwh' => $p['kwh'], 'cost_kr' => $p['cost'],
             ], $card['plugs']),
+            'last_30_days' => $stats === null || !($stats['has_data'] ?? false) ? null : [
+                'kwh' => $stats['kwh'], 'cost_kr' => $stats['kr'], 'per_day_kwh' => $stats['per_day_kwh'], 'month_kwh' => $stats['month_kwh'], 'month_cost_kr' => $stats['month_kr'],
+                'uses_per_day' => $stats['uses']['per_day'], 'kwh_per_use' => $stats['uses']['kwh_each'], 'cost_kr_per_use' => $stats['uses']['kr_each'], 'use_minutes' => $stats['uses']['minutes'],
+                'standby_watts' => $stats['standby']['watts'], 'standby_month_cost_kr' => $stats['standby']['month_kr'],
+            ],
             'note'        => 'Cost uses the all-in hourly price incl. VAT; null when prices were unavailable for part of the period. A plug that has not reported for several minutes may be offline.',
             '_render'     => $card,
         ];

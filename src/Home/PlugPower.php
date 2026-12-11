@@ -462,4 +462,38 @@ final class PlugPower
             'setup'     => $plugs === [] ? ($this->available() ? 'no_plugs' : 'no_tables') : null,
         ];
     }
+
+    /**
+     * General consumption statistics of one plug over the last 30 days (see PlugStats): the card behind a tap on a plug in the consumption view.
+     *
+     * @param ?callable(DateTimeImmutable,DateTimeImmutable):array<int,float> $priceFor kr/kWh by UTC hour timestamp for [from, to); null = no cost
+     *
+     * @return array<string,mixed>|null null when the plug is not one of the user's
+     */
+    public function stats(int $userId, string $plug, ?callable $priceFor = null, ?DateTimeImmutable $now = null): ?array
+    {
+        $known = null;
+        foreach ($this->plugs($userId) as $p) {
+            if ($p['plug'] === $plug) {
+                $known = $p;
+            }
+        }
+        if ($known === null) {
+            return null;
+        }
+        $now   = $now ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $nowTs = $now->getTimestamp();
+        $start = $now->setTimezone(new DateTimeZone(self::TZ))->setTime(0, 0)->modify('-29 days');
+        $prices = [];
+        if ($priceFor !== null) {
+            try {
+                $prices = $priceFor($start, $now);
+            } catch (\Throwable) {
+                $prices = [];
+            }
+        }
+        $stats = PlugStats::compute($this->readings($userId, $plug, $start->getTimestamp() - 3600, $nowTs), $nowTs, $prices, self::TZ);
+
+        return $stats + ['plug' => $plug, 'label' => $known['label'], 'watts' => $known['watts'], 'on' => $known['on'], 'age_s' => $known['age_s']];
+    }
 }

@@ -40,6 +40,18 @@ final class PowerPrices
         $this->tz = new DateTimeZone(self::TZ);
     }
 
+    /**
+     * The price service as the app uses it everywhere (chat tools, the card endpoint, the kiosk): spot prices and tariffs read from the database (asking the web service only
+     * when they are missing), tariffs also kept in a temp file when the table is not there yet, and the user's own supplier markup. One place, so no caller can go without.
+     */
+    public static function standard(): self
+    {
+        return new self(
+            new EnergiDataService(null, null, new SpotPriceStore(), sys_get_temp_dir(), new TariffStore()),
+            settings: new \App\Data\UserSettings(),
+        );
+    }
+
     /** The user's supplier markup in DKK per kWh excl. VAT: the setting `power_supplier_markup` is typed in øre per kWh ("12,5"); empty or invalid = none. */
     public static function markupFromSetting(?string $raw): float
     {
