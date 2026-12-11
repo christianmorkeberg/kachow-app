@@ -46,6 +46,11 @@ final class SystemTasks
             'description' => 'Writes fresh starter suggestions for the empty chat screen.',
             'script' => 'quick-actions-cron.php', 'frequency' => 'daily', 'time_of_day' => '04:30', 'day_of_week' => null, 'interval_minutes' => null,
         ],
+        'spot_prices' => [
+            'label'       => 'Spot prices',
+            'description' => 'Energinet publishes the next day\'s electricity prices once a day (around 13:00). From noon this fetches them into the database and tries again every 15 minutes until tomorrow is complete, so the Plugs and Electricity cards never wait for (or fail on) the web service. Once everything is in, a run is one query.',
+            'script' => 'spot-prices-cron.php', 'frequency' => 'minutes', 'time_of_day' => null, 'day_of_week' => null, 'interval_minutes' => 15,
+        ],
         'home_sync' => [
             'label'       => 'Home device list',
             'description' => 'Refreshes the saved name-to-id list of lights and devices, and which radiator thermostats are paired, through the home agent.',

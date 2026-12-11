@@ -20,7 +20,7 @@ final class EnergiDataService
     /** @var callable(int):void */
     private $sleep;
 
-    public function __construct(?callable $transport = null, ?callable $sleep = null)
+    public function __construct(?callable $transport = null, ?callable $sleep = null, private ?SpotPriceStore $store = null)
     {
         $this->transport = $transport ?? [$this, 'curlGet'];
         $this->sleep     = $sleep ?? static function (int $s): void { sleep($s); };
@@ -32,6 +32,41 @@ final class EnergiDataService
      * @return list<array{utc:string, dkk_mwh:float}> utc = "Y-m-d\TH:i:s" in UTC
      */
     public function spotPrices(string $area, string $startDk, string $endDk): array
+    {
+        // The prices are published once a day, so they are kept in the database (filled by the background job): read them from there; ask the web service only when the
+        // start of the range is not stored yet (a fresh install, or a long look back), and keep what it answers. A tail that is not published yet is simply absent.
+        if ($this->store !== null && $this->store->available()) {
+            $tz      = new \DateTimeZone('Europe/Copenhagen');
+            $utc     = new \DateTimeZone('UTC');
+            $fromUtc = (new \DateTimeImmutable($startDk, $tz))->setTimezone($utc);
+            $toUtc   = (new \DateTimeImmutable($endDk, $tz))->setTimezone($utc);
+            $have    = $this->store->range($area, $fromUtc->format('Y-m-d\TH:i:s'), $toUtc->format('Y-m-d\TH:i:s'));
+            $headOk  = $have !== [] && (int) strtotime($have[0]['utc'] . ' UTC') <= $fromUtc->getTimestamp() + 3600;
+            if ($headOk) {
+                return $have;
+            }
+            try {
+                $rows = $this->fetchSpot($area, $startDk, $endDk);
+            } catch (\Throwable $e) {
+                if ($have !== []) {
+                    return $have;   // the web service is not answering: what is stored is better than nothing
+                }
+                throw $e;
+            }
+            $this->store->save($area, $rows);
+
+            return $rows;
+        }
+
+        return $this->fetchSpot($area, $startDk, $endDk);
+    }
+
+    /**
+     * The same rows straight from the web service (with the 429 retry).
+     *
+     * @return list<array{utc:string, dkk_mwh:float}>
+     */
+    public function fetchSpot(string $area, string $startDk, string $endDk): array
     {
         // 4 slots an hour (15-minute prices); the row cap must cover the whole range, or a long one (the appliance cards look 30 days back) is cut off long before today.
         $secs  = max(0, (int) strtotime($endDk . ' UTC') - (int) strtotime($startDk . ' UTC'));

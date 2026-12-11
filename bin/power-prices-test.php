@@ -98,5 +98,27 @@ $bad = new EnergiDataService(static function (string $u) use (&$calls): array { 
 try { $bad->spotPrices('DK2', '2026-12-11T10:00', '2026-12-11T12:00'); } catch (RuntimeException) { }
 check('other errors are not retried', $calls === 1);
 
+echo "7) spot prices kept in the database\n";
+$sdb = new PDO('sqlite::memory:');
+$sdb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$sdb->exec('CREATE TABLE spot_prices (area TEXT, slot_utc TEXT, dkk_mwh REAL, fetched_at TEXT, PRIMARY KEY (area, slot_utc))');
+$store = new \App\Energy\SpotPriceStore($sdb);
+$web = 0; $down = false;
+$day = static function () : array { $r = []; for ($i = 0; $i < 96; $i++) { $r[] = ['TimeUTC' => gmdate('Y-m-d\TH:i:s', strtotime('2026-12-10 23:00:00 UTC') + $i * 900), 'DayAheadPriceDKK' => 500.0 + $i]; } return $r; };
+$svc2 = new EnergiDataService(static function (string $u) use (&$web, &$down, $day): array { $web++; return $down ? [429, '{}'] : [200, json_encode(['records' => $day()])]; }, static fn (int $s) => null, $store);
+$a = $svc2->spotPrices('DK2', '2026-12-11T00:00', '2026-12-12T00:00');
+check('first look: asked the web service and kept the answer', count($a) === 96 && $web === 1 && $store->lastSlot('DK2') === '2026-12-11T22:45:00', $web . ' / ' . $store->lastSlot('DK2'));
+$b = $svc2->spotPrices('DK2', '2026-12-11T00:00', '2026-12-12T00:00');
+check('second look: from the database, no web request', count($b) === 96 && $web === 1 && $b[0]['dkk_mwh'] === 500.0, (string) $web);
+$c = $svc2->spotPrices('DK2', '2026-12-11T10:00', '2026-12-12T12:00');
+check('a range reaching past what is published still answers from the database (no web request)', $web === 1 && count($c) === 56, $web . ' / ' . count($c));
+$down = true;
+$d = $svc2->spotPrices('DK2', '2026-12-10T10:00', '2026-12-12T00:00');
+check('web service down and the start is not stored: what is stored is returned instead of an error', count($d) === 96, (string) count($d));
+$svc3 = new EnergiDataService(static fn (string $u): array => [429, '{}'], static fn (int $s) => null, new \App\Energy\SpotPriceStore(new PDO('sqlite::memory:')));
+$threw = false;
+try { $svc3->spotPrices('DK2', '2026-12-11T00:00', '2026-12-12T00:00'); } catch (RuntimeException) { $threw = true; }
+check('no table and the web service down: the error is raised as before', $threw);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);
