@@ -120,5 +120,19 @@ $threw = false;
 try { $svc3->spotPrices('DK2', '2026-12-11T00:00', '2026-12-12T00:00'); } catch (RuntimeException) { $threw = true; }
 check('no table and the web service down: the error is raised as before', $threw);
 
+echo "8) the user's own supplier markup\n";
+$udb = new PDO('sqlite::memory:');
+$udb->exec('CREATE TABLE user_settings (user_id INTEGER, setting_key TEXT, setting_value TEXT)');
+$us = new \App\Data\UserSettings($udb);
+$mk = new PowerPrices(new EnergiDataService($transport), settings: $us);
+$base = $mk->forUser(1)->hours($now, new DateTimeImmutable('2026-10-30 07:00', $tz));
+check('no setting: price unchanged (2.025)', abs($base['hours'][0]['total'] - 2.025) < 0.001, (string) $base['hours'][0]['total']);
+$udb->exec("INSERT INTO user_settings VALUES (1, 'power_supplier_markup', '10,5')");
+$with = $mk->forUser(1)->hours($now, new DateTimeImmutable('2026-10-30 07:00', $tz));
+check('10,5 øre adds 0.105 x 1.25 = 0.13125', abs(($with['hours'][0]['total'] - $base['hours'][0]['total']) - 0.13125) < 0.0005, (string) $with['hours'][0]['total']);
+check('another user is unaffected', abs($mk->forUser(2)->hours($now, new DateTimeImmutable('2026-10-30 07:00', $tz))['hours'][0]['total'] - 2.025) < 0.001);
+check('the shared service is not changed by forUser', abs($mk->hours($now, new DateTimeImmutable('2026-10-30 07:00', $tz))['hours'][0]['total'] - 2.025) < 0.001);
+check('parsing: "12.5" / "12,5" / junk / negative / huge', PowerPrices::markupFromSetting('12.5') === 0.125 && PowerPrices::markupFromSetting('12,5') === 0.125 && PowerPrices::markupFromSetting('abc') === 0.0 && PowerPrices::markupFromSetting('-4') === 0.0 && PowerPrices::markupFromSetting('9999') === 5.0 && PowerPrices::markupFromSetting(null) === 0.0);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

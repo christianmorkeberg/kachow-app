@@ -35,8 +35,34 @@ final class PowerPrices
         private string $gridGln = '5790000705689',      // Radius Elnet A/S
         private string $gridCode = 'DT_C_01',           // Nettarif C (0.4 kV, households)
         private float $supplierMarkup = 0.0,            // DKK/kWh excl. VAT
+        private ?\App\Data\UserSettings $settings = null, // where a user's own supplier markup is kept
     ) {
         $this->tz = new DateTimeZone(self::TZ);
+    }
+
+    /** The user's supplier markup in DKK per kWh excl. VAT: the setting `power_supplier_markup` is typed in øre per kWh ("12,5"); empty or invalid = none. */
+    public static function markupFromSetting(?string $raw): float
+    {
+        $v = (float) str_replace(',', '.', trim((string) $raw));
+
+        return is_finite($v) ? max(0.0, min(500.0, $v)) / 100.0 : 0.0;
+    }
+
+    /** These prices with the given user's own supplier markup added (the electricity company's per-kWh add-on); itself when there is no setting. */
+    public function forUser(int $userId): self
+    {
+        if ($this->settings === null) {
+            return $this;
+        }
+        try {
+            $m = self::markupFromSetting($this->settings->get($userId, 'power_supplier_markup'));
+        } catch (Throwable) {
+            return $this;
+        }
+        $c = clone $this;
+        $c->supplierMarkup = $m;
+
+        return $c;
     }
 
     /**

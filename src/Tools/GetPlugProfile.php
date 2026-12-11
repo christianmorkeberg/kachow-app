@@ -69,7 +69,7 @@ final class GetPlugProfile implements Tool
         if ($this->prices !== null) {
             try {
                 $from   = (new \DateTimeImmutable('@' . (int) (floor(($now - $days * 86400) / 3600) * 3600)));
-                $prices = PlugPrices::map($this->prices, $from, (new \DateTimeImmutable('@' . (int) (floor($now / 3600) * 3600)))->modify('+2 days'));
+                $prices = PlugPrices::map($this->prices->forUser($userId), $from, (new \DateTimeImmutable('@' . (int) (floor($now / 3600) * 3600)))->modify('+2 days'));
             } catch (\Throwable $e) {
                 $prices = [];
                 $pricesError = mb_substr($e->getMessage(), 0, 160);
@@ -102,7 +102,7 @@ final class GetPlugProfile implements Tool
         $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId));
         $card['prices_error'] = $pricesError;   // why there are no prices (shown on the card, so a failing price service is visible and not just "not available")
         // The merged 'Plugs' card also shows what the plugs use right now: today's consumption card rides along (the card's live circle and its consumption view start from it).
-        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices, $from, $to);
+        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices->forUser($userId), $from, $to);
         try {
             $card['use'] = $this->plugs->card($userId, 'today', $priceFor);
         } catch (\Throwable) {

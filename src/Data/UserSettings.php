@@ -85,6 +85,12 @@ final class UserSettings
                 . 'does not overspend money that is really SKAT\'s — NOT a filed tax figure. Whole number 0–100 '
                 . '(default 40).',
         ],
+        'power_supplier_markup' => [
+            'default'     => '',
+            'label'       => 'Electricity supplier markup (øre/kWh)',
+            'description' => 'What your electricity company adds per kWh on top of the spot price, in øre excluding VAT (e.g. 12 or 12,5). It is added to every price and appliance cost, '
+                . 'which otherwise are spot + grid tariff + Energinet\'s tariffs + tax, all with 25% VAT. Leave empty for none. Subscriptions and fixed fees are not per-kWh and not included.',
+        ],
         'cash_opening' => [
             'default'     => '0',
             'label'       => 'Opening bank balance',
@@ -436,7 +442,7 @@ final class UserSettings
         ['mileage', 'Mileage', 'Kørsel', ['home_address', 'mileage_round_trip_km', 'mileage_rate_high', 'mileage_rate_low', 'commute_rate', 'commute_rate_far']],
         ['work', 'Work', 'Arbejde', ['work_calendar', 'job_aliases', 'work_place_groups', 'work_clock', 'workclock_min_dwell_minutes', 'workclock_max_bridge_hours']],
         ['location', 'Location tracking', 'Positionssporing', ['location_stay_radius_m', 'location_stay_min_minutes', 'location_max_accuracy_m', 'location_merge_gap_minutes', 'location_max_gap_minutes', 'location_silent_alert_hours']],
-        ['home', 'Home', 'Hjem', ['thermostats', 'thermostat_rooms']],
+        ['home', 'Home', 'Hjem', ['thermostats', 'thermostat_rooms', 'power_supplier_markup']],
         ['personal', 'Personal', 'Personligt', ['cycle_show_fertile']],
     ];
 

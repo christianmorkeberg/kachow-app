@@ -82,7 +82,7 @@ final class GetPowerPrices implements Tool
         }
 
         try {
-            $res = $this->prices->hours($from, $to);
+            $res = $this->prices->forUser($userId)->hours($from, $to);
         } catch (Throwable $e) {
             return ['error' => 'I couldn\'t get the electricity prices right now (Energi Data Service did not answer). Try again shortly.'];
         }

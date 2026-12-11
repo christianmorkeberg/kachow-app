@@ -43,7 +43,7 @@ final class GetPlugPower implements Tool
     public function execute(array $arguments, int $userId): array
     {
         $period = in_array($arguments['period'] ?? '', ['today', 'yesterday', 'week', 'month'], true) ? (string) $arguments['period'] : 'today';
-        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => \App\Home\PlugPrices::map($this->prices, $from, $to);
+        $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => \App\Home\PlugPrices::map($this->prices->forUser($userId), $from, $to);
         $card = $this->plugs->card($userId, $period, $priceFor);
         if (($arguments['plug'] ?? '') !== '' && $card['plugs'] !== []) {
             $key = PlugPower::match($card['plugs'], (string) $arguments['plug']);
