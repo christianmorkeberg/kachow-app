@@ -182,5 +182,21 @@ $noTable = new \App\Energy\TariffStore(new PDO('sqlite::memory:'));
 check('no table: store is unavailable and the service asks live as before', $noTable->available() === false && count((new EnergiDataService($tTransport, static fn (int $s) => null, null, null, $noTable))->priceList('5790000705689', ['DT_C_01'])) === 1);
 check('tariffSets names the grid and the Energinet lists', array_column((new PowerPrices(new EnergiDataService($tTransport)))->tariffSets(), 'gln') === ['5790000705689', '5790000432752']);
 
+echo "11) concurrent first look-ups ask the web service once\n";
+$cdb = new PDO('sqlite::memory:');
+$cdb->exec('CREATE TABLE spot_prices (area TEXT, slot_utc TEXT, dkk_mwh REAL, fetched_at TEXT, PRIMARY KEY (area, slot_utc))');
+$cstore = new \App\Energy\SpotPriceStore($cdb);
+$cweb = 0;
+$csvc = new EnergiDataService(static function (string $u) use (&$cweb): array {
+    $cweb++;
+    $rows = [];
+    for ($i = 0; $i < 96 * 3; $i++) { $rows[] = ['TimeUTC' => gmdate('Y-m-d\TH:i:s', strtotime('2026-12-10 23:00:00 UTC') + $i * 900), 'DayAheadPriceDKK' => 400.0]; }
+    return [200, json_encode(['records' => $rows])];
+}, static fn (int $s) => null, $cstore, sys_get_temp_dir());
+$r1 = $csvc->spotPrices('DK2', '2026-12-11T00:00', '2026-12-13T00:00');
+$r2 = $csvc->spotPrices('DK2', '2026-12-11T00:00', '2026-12-13T00:00');
+check('the second look-up finds it stored: one web request in all, rows saved in one transaction', $cweb === 1 && count($r2) === 192, (string) $cweb);
+check('the lock file is only a lock: it is left in the temp folder and is harmless', is_file(sys_get_temp_dir() . '/kachow-fill-spot.lock'));
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

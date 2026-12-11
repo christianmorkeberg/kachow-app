@@ -46,22 +46,34 @@ final class EnergiDataService
             $utc     = new \DateTimeZone('UTC');
             $fromUtc = (new \DateTimeImmutable($startDk, $tz))->setTimezone($utc);
             $toUtc   = (new \DateTimeImmutable($endDk, $tz))->setTimezone($utc);
-            $have    = $this->store->range($area, $fromUtc->format('Y-m-d\TH:i:s'), $toUtc->format('Y-m-d\TH:i:s'));
-            $headOk  = $have !== [] && (int) strtotime($have[0]['utc'] . ' UTC') <= $fromUtc->getTimestamp() + 3600;
+            $read    = function () use ($area, $fromUtc, $toUtc): array {
+                $have = $this->store->range($area, $fromUtc->format('Y-m-d\TH:i:s'), $toUtc->format('Y-m-d\TH:i:s'));
+
+                return [$have, $have !== [] && (int) strtotime($have[0]['utc'] . ' UTC') <= $fromUtc->getTimestamp() + 3600];
+            };
+            [$have, $headOk] = $read();
             if ($headOk) {
                 return $have;
             }
-            try {
-                $rows = $this->fetchSpot($area, $startDk, $endDk);
-            } catch (\Throwable $e) {
-                if ($have !== []) {
-                    return $have;   // the web service is not answering: what is stored is better than nothing
-                }
-                throw $e;
-            }
-            $this->store->save($area, $rows);
 
-            return $rows;
+            // One request at a time asks the web service: a card fires several requests at once, and each would ask for the same thing (and be told 429). The others wait, then find it stored.
+            return $this->single('spot', function () use ($read, $area, $startDk, $endDk): array {
+                [$have, $headOk] = $read();
+                if ($headOk) {
+                    return $have;
+                }
+                try {
+                    $rows = $this->fetchSpot($area, $startDk, $endDk);
+                } catch (\Throwable $e) {
+                    if ($have !== []) {
+                        return $have;   // the web service is not answering: what is stored is better than nothing
+                    }
+                    throw $e;
+                }
+                $this->store->save($area, $rows);
+
+                return $rows;
+            });
         }
 
         return $this->fetchSpot($area, $startDk, $endDk);
@@ -111,17 +123,24 @@ final class EnergiDataService
             if (self::covers($have, $codes)) {
                 return $have;
             }
-            try {
-                $rows = $this->fetchPriceList($gln, $codes);
-            } catch (\Throwable $e) {
-                if ($have !== []) {
-                    return $have;   // the web service is not answering: what is stored is better than nothing
-                }
-                throw $e;
-            }
-            $this->tariffs->save($gln, $rows);
 
-            return $rows;
+            return $this->single('tariffs', function () use ($gln, $codes, $have): array {
+                $now = $this->tariffs->rows($gln, $codes);   // another request may have stored them while this one waited
+                if (self::covers($now, $codes)) {
+                    return $now;
+                }
+                try {
+                    $rows = $this->fetchPriceList($gln, $codes);
+                } catch (\Throwable $e) {
+                    if ($have !== []) {
+                        return $have;   // the web service is not answering: what is stored is better than nothing
+                    }
+                    throw $e;
+                }
+                $this->tariffs->save($gln, $rows);
+
+                return $rows;
+            });
         }
         // Without the table: tariffs hardly ever change, yet every card refresh asked for them live (and a throttled answer meant seconds of waiting): keep them in a file for a day.
         $file = $this->cacheDir === null ? null : rtrim($this->cacheDir, '/') . '/kachow-tariffs-' . md5($gln . '|' . implode(',', $codes)) . '.json';
@@ -145,6 +164,25 @@ final class EnergiDataService
         }
 
         return $rows;
+    }
+
+    /** Runs $fn while holding a lock shared by every request of this server (a file in the temp folder), so only one at a time goes to the web service; gives up waiting after 25 s. */
+    private function single(string $name, callable $fn): mixed
+    {
+        $h = @fopen(rtrim($this->cacheDir ?? sys_get_temp_dir(), '/') . '/kachow-fill-' . $name . '.lock', 'c');
+        if ($h === false) {
+            return $fn();
+        }
+        try {
+            for ($i = 0; $i < 125 && !flock($h, LOCK_EX | LOCK_NB); $i++) {
+                usleep(200000);
+            }
+
+            return $fn();
+        } finally {
+            flock($h, LOCK_UN);
+            fclose($h);
+        }
     }
 
     /** True when the stored tariffs are missing a rate for today or were fetched over TARIFF_REFRESH_DAYS ago: time for the background job to ask again. @param list<string> $codes */

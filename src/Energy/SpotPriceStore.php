@@ -82,9 +82,20 @@ final class SpotPriceStore
             $st  = $this->db->prepare('REPLACE INTO spot_prices (area, slot_utc, dkk_mwh, fetched_at) VALUES (:a, :s, :p, :n)');
             $now = gmdate('Y-m-d H:i:s');
             $n   = 0;
-            foreach ($rows as $r) {
-                $st->execute([':a' => $area, ':s' => str_replace('T', ' ', (string) $r['utc']), ':p' => (float) $r['dkk_mwh'], ':n' => $now]);
-                $n++;
+            $tx  = !$this->db->inTransaction() && $this->db->beginTransaction();   // one commit for ~3000 rows (a 30-day fill) instead of one per row
+            try {
+                foreach ($rows as $r) {
+                    $st->execute([':a' => $area, ':s' => str_replace('T', ' ', (string) $r['utc']), ':p' => (float) $r['dkk_mwh'], ':n' => $now]);
+                    $n++;
+                }
+                if ($tx) {
+                    $this->db->commit();
+                }
+            } catch (Throwable $e) {
+                if ($tx && $this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                throw $e;
             }
 
             return $n;

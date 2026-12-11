@@ -9,7 +9,7 @@ declare(strict_types=1);
  *
  *     every 15 minutes: php /home/kachowdk/assistant-app/bin/spot-prices-cron.php >/dev/null 2>&1      (or switch the system task to the dispatcher)
  *
- * By hand: php bin/spot-prices-cron.php --days-back=30   (also fills the past, e.g. for the appliance cards' look back)
+ * The first run also fills the 30 days back that the Plugs planner and statistics use (one request); after that a run is one query. By hand: --days-back=N for another reach.
  */
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -32,7 +32,7 @@ $svc  = new EnergiDataService(null, null, $store, null, $tariffs);
 $tz   = new DateTimeZone(PowerPrices::TZ);
 $utc  = new DateTimeZone('UTC');
 $now  = new DateTimeImmutable('now', $tz);
-$back = 1;
+$back = 30;   // the Plugs planner and statistics look 30 days back: the first run fills them, after that the check below finds them and a run is one query
 foreach (array_slice((array) ($_SERVER['argv'] ?? []), 1) as $a) {
     if (preg_match('/^--days-back=(\d{1,3})$/', (string) $a, $m) === 1) {
         $back = max(1, (int) $m[1]);
