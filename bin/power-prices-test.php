@@ -152,5 +152,35 @@ check('nothing kept and the web service down: the error is raised', $threw);
 foreach (glob($dir . '/*') ?: [] as $f) { @unlink($f); }
 @rmdir($dir);
 
+echo "10) tariffs in the database\n";
+$tdb = new PDO('sqlite::memory:');
+$tdb->exec('CREATE TABLE tariff_rates (gln TEXT, code TEXT, valid_from TEXT, valid_to TEXT, prices TEXT, fetched_at TEXT, PRIMARY KEY (gln, code, valid_from))');
+$tstore = new \App\Energy\TariffStore($tdb);
+$tweb = 0; $tdown2 = false;
+$tTransport = static function (string $u) use (&$tweb, &$tdown2): array {
+    $tweb++;
+    if ($tdown2) { return [429, '{}']; }
+    $row = static fn (string $c): array => ['ChargeTypeCode' => $c, 'ValidFrom' => '2020-01-01T00:00:00', 'ValidTo' => null, 'Price1' => 0.2];
+    return [200, json_encode(['records' => [$row('DT_C_01')]])];
+};
+$dsvc = new EnergiDataService($tTransport, static fn (int $s) => null, null, null, $tstore);
+$r1 = $dsvc->priceList('5790000705689', ['DT_C_01']);
+$r2 = $dsvc->priceList('5790000705689', ['DT_C_01']);
+check('first look asks the web service and keeps the answer; the second reads the database', $tweb === 1 && $r1 === $r2 && count($r2) === 1 && $r2[0]['to'] === '9999-12-31T00:00:00', $tweb . ' / ' . json_encode($r2));
+check('fresh and covering today: not stale', $dsvc->tariffsStale('5790000705689', ['DT_C_01']) === false);
+$tdb->exec("UPDATE tariff_rates SET fetched_at = '2020-01-01 00:00:00'");
+check('stored copy over two weeks old: the job should ask again', $dsvc->tariffsStale('5790000705689', ['DT_C_01']) === true);
+$tdown2 = true;
+check('...but a card still reads the stored copy (no web request, no waiting)', count($dsvc->priceList('5790000705689', ['DT_C_01'])) === 1 && $tweb === 1, (string) $tweb);
+check('nothing stored for these codes: asked for, and unknown = stale', $dsvc->tariffsStale('5790000705689', ['NOPE']) === true);
+$threw = false;
+try { $dsvc->priceList('5790000705689', ['NOPE']); } catch (RuntimeException) { $threw = true; }
+check('not stored and the web service down: the error is raised', $threw);
+$tdown2 = false;
+check('refreshTariffs saves again and clears the staleness', $dsvc->refreshTariffs('5790000705689', ['DT_C_01']) === 1 && $dsvc->tariffsStale('5790000705689', ['DT_C_01']) === false);
+$noTable = new \App\Energy\TariffStore(new PDO('sqlite::memory:'));
+check('no table: store is unavailable and the service asks live as before', $noTable->available() === false && count((new EnergiDataService($tTransport, static fn (int $s) => null, null, null, $noTable))->priceList('5790000705689', ['DT_C_01'])) === 1);
+check('tariffSets names the grid and the Energinet lists', array_column((new PowerPrices(new EnergiDataService($tTransport)))->tariffSets(), 'gln') === ['5790000705689', '5790000432752']);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

@@ -23,7 +23,10 @@ final class EnergiDataService
     /** How long the tariff lists are reused (they change a few times a year, so a day is safe); a failing web service falls back to the last copy however old. */
     private const TARIFF_TTL = 86400;
 
-    public function __construct(?callable $transport = null, ?callable $sleep = null, private ?SpotPriceStore $store = null, private ?string $cacheDir = null)
+    /** The stored tariffs are asked for again by the background job when the copy is older than this (a fetch already includes the periods announced ahead). */
+    public const TARIFF_REFRESH_DAYS = 14;
+
+    public function __construct(?callable $transport = null, ?callable $sleep = null, private ?SpotPriceStore $store = null, private ?string $cacheDir = null, private ?TariffStore $tariffs = null)
     {
         $this->transport = $transport ?? [$this, 'curlGet'];
         $this->sleep     = $sleep ?? static function (int $s): void { sleep($s); };
@@ -102,7 +105,25 @@ final class EnergiDataService
      */
     public function priceList(string $gln, array $codes): array
     {
-        // Tariffs hardly ever change, yet every card refresh asked for them live (and a throttled answer meant seconds of waiting): keep them in a file for a day.
+        // The database first: the tariffs hardly ever change, so they are asked for only when nothing stored covers today (a fresh install); the background job keeps them current.
+        if ($this->tariffs !== null && $this->tariffs->available()) {
+            $have = $this->tariffs->rows($gln, $codes);
+            if (self::covers($have, $codes)) {
+                return $have;
+            }
+            try {
+                $rows = $this->fetchPriceList($gln, $codes);
+            } catch (\Throwable $e) {
+                if ($have !== []) {
+                    return $have;   // the web service is not answering: what is stored is better than nothing
+                }
+                throw $e;
+            }
+            $this->tariffs->save($gln, $rows);
+
+            return $rows;
+        }
+        // Without the table: tariffs hardly ever change, yet every card refresh asked for them live (and a throttled answer meant seconds of waiting): keep them in a file for a day.
         $file = $this->cacheDir === null ? null : rtrim($this->cacheDir, '/') . '/kachow-tariffs-' . md5($gln . '|' . implode(',', $codes)) . '.json';
         if ($file !== null && is_file($file) && time() - (int) filemtime($file) < self::TARIFF_TTL) {
             $cached = json_decode((string) @file_get_contents($file), true);
@@ -124,6 +145,45 @@ final class EnergiDataService
         }
 
         return $rows;
+    }
+
+    /** True when the stored tariffs are missing a rate for today or were fetched over TARIFF_REFRESH_DAYS ago: time for the background job to ask again. @param list<string> $codes */
+    public function tariffsStale(string $gln, array $codes): bool
+    {
+        if ($this->tariffs === null || !$this->tariffs->available()) {
+            return false;
+        }
+        $at = $this->tariffs->oldestFetch($gln, $codes);
+
+        return $at === null || time() - $at > self::TARIFF_REFRESH_DAYS * 86400 || !self::covers($this->tariffs->rows($gln, $codes), $codes);
+    }
+
+    /** Asks the web service for the tariffs and keeps them. @param list<string> $codes @return int rows saved */
+    public function refreshTariffs(string $gln, array $codes): int
+    {
+        $rows = $this->fetchPriceList($gln, $codes);
+
+        return $this->tariffs === null ? 0 : $this->tariffs->save($gln, $rows);
+    }
+
+    /** Whether every code has a rate valid right now (Danish local time). @param list<array{code:string, from:string, to:string, prices:list<float>}> $rows @param list<string> $codes */
+    private static function covers(array $rows, array $codes): bool
+    {
+        $now = (new \DateTimeImmutable('now', new \DateTimeZone('Europe/Copenhagen')))->format('Y-m-d\TH:i:s');
+        foreach ($codes as $code) {
+            $ok = false;
+            foreach ($rows as $r) {
+                if ($r['code'] === $code && $r['from'] <= $now && $now < $r['to']) {
+                    $ok = true;
+                    break;
+                }
+            }
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

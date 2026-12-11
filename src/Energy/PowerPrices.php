@@ -48,6 +48,19 @@ final class PowerPrices
         return is_finite($v) ? max(0.0, min(500.0, $v)) / 100.0 : 0.0;
     }
 
+    /**
+     * The tariff lists this service reads (charge owner and codes), for the background job that keeps them in the database.
+     *
+     * @return list<array{gln:string, codes:list<string>}>
+     */
+    public function tariffSets(): array
+    {
+        return [
+            ['gln' => $this->gridGln, 'codes' => [$this->gridCode]],
+            ['gln' => self::ENERGINET_GLN, 'codes' => [self::SYSTEM_TARIFF, self::TRANSMISSION, self::ELECTRICITY_TAX]],
+        ];
+    }
+
     /** The supplier markup in use, DKK per kWh excl. VAT. */
     public function markup(): float
     {

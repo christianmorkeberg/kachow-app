@@ -27,7 +27,8 @@ if (!$store->available()) {
     echo "The spot_prices table is not there yet (run migrations/2026-12-11_spot_prices.sql).\n";
     exit(0);
 }
-$svc  = new EnergiDataService(null, null, $store);
+$tariffs = new \App\Energy\TariffStore();
+$svc  = new EnergiDataService(null, null, $store, null, $tariffs);
 $tz   = new DateTimeZone(PowerPrices::TZ);
 $utc  = new DateTimeZone('UTC');
 $now  = new DateTimeImmutable('now', $tz);
@@ -40,6 +41,20 @@ foreach (array_slice((array) ($_SERVER['argv'] ?? []), 1) as $a) {
 $today  = $now->setTime(0, 0);
 $endDay = (int) $now->format('G') >= 12 ? $today->modify('+2 days') : $today->modify('+1 day');   // from noon: through the end of tomorrow; before: through today
 $needTo = $endDay->setTimezone($utc)->modify('-15 minutes');                                         // the last slot that must be there
+
+// The tariffs (grid, Energinet, electricity tax) change a few times a year: ask again only when none covers today or the stored copy is over two weeks old.
+if ($tariffs->available()) {
+    foreach ((new PowerPrices($svc, $area))->tariffSets() as $set) {
+        if (!$svc->tariffsStale($set['gln'], $set['codes'])) {
+            continue;
+        }
+        try {
+            echo 'Tariffs ' . $set['gln'] . ': saved ' . $svc->refreshTariffs($set['gln'], $set['codes']) . " rows.\n";
+        } catch (Throwable $e) {
+            echo 'Could not fetch the tariffs ' . $set['gln'] . ': ' . $e->getMessage() . " — will try again next run.\n";
+        }
+    }
+}
 
 $last = $store->lastSlot($area);
 $haveHead = $back <= 1 || $store->range($area, $today->modify('-' . $back . ' days')->setTimezone($utc)->format('Y-m-d\TH:i:s'), $today->modify('-' . ($back - 1) . ' days')->setTimezone($utc)->format('Y-m-d\TH:i:s')) !== [];
