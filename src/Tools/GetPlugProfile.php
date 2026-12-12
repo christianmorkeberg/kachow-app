@@ -15,7 +15,7 @@ use App\Home\PlugProfile;
  */
 final class GetPlugProfile implements Tool
 {
-    public function __construct(private PlugPower $plugs, private ?PowerPrices $prices = null)
+    public function __construct(private PlugPower $plugs, private ?PowerPrices $prices = null, private ?\App\Home\PlugOwner $owner = null)
     {
     }
 
@@ -46,6 +46,7 @@ final class GetPlugProfile implements Tool
 
     public function execute(array $arguments, int $userId): array
     {
+        $userId = $this->owner?->resolve($userId)['owner_id'] ?? $userId;   // a household member without plugs of their own sees the shared ones (read only)
         $days = max(7, min(90, (int) ($arguments['days'] ?? 30)));
         $all  = $this->plugs->plugs($userId);
         if ($all === []) {

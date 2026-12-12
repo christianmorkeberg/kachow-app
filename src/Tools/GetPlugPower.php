@@ -13,7 +13,7 @@ use App\Home\PlugPower;
  */
 final class GetPlugPower implements Tool
 {
-    public function __construct(private PlugPower $plugs, private ?PowerPrices $prices = null)
+    public function __construct(private PlugPower $plugs, private ?PowerPrices $prices = null, private ?\App\Home\PlugOwner $owner = null)
     {
     }
 
@@ -42,6 +42,7 @@ final class GetPlugPower implements Tool
 
     public function execute(array $arguments, int $userId): array
     {
+        $userId = $this->owner?->resolve($userId)['owner_id'] ?? $userId;   // a household member without plugs of their own sees the shared ones (read only)
         $period = in_array($arguments['period'] ?? '', ['today', 'yesterday', 'week', 'month'], true) ? (string) $arguments['period'] : 'today';
         $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => \App\Home\PlugPrices::map($this->prices->forUser($userId), $from, $to);
         $card = $this->plugs->card($userId, $period, $priceFor);
