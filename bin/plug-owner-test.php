@@ -55,5 +55,14 @@ $db->exec('DELETE FROM plug_readings');
 check('nothing to share: the partner is their own owner', $owner->resolve(2)['owner_id'] === 2);
 check('no database at all: own owner, no error', (new PlugOwner(null, new PlugPower(new PDO('sqlite::memory:'))))->resolve(7)['owner_id'] === 7);
 
+echo "7) naming and switching act on the home's plugs, for anyone in the home\n";
+$db->exec('CREATE TABLE plug_commands (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, plug TEXT, want_on INT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, done_at TEXT)');
+$report(1, 'plug-aaaa');
+$name = new \App\Tools\NamePlug($plugs, $owner);
+$named = $name->execute(['plug' => 'plug-aaaa', 'name' => 'Coffee machine'], 2);   // the partner names it
+check('the partner can name a plug of the home', ($named['renamed'] ?? false) === true, json_encode($named));
+$lab = $db->query("SELECT user_id, label FROM plug_labels WHERE plug = 'plug-aaaa'")->fetch();
+check('the name is kept for the home (the owner sees it too)', $lab !== false && (int) $lab['user_id'] === 1 && $lab['label'] === 'Coffee machine', json_encode($lab));
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

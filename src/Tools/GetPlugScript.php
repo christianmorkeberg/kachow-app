@@ -41,8 +41,8 @@ final class GetPlugScript implements Tool
             'steps'      => 'Open script_url in a browser (it shows the script as plain text) and copy ALL of it. Then, for EACH plug: open its web page on the home network (the plug\'s IP address) → Scripts → create a new script → paste → Save → Start, and switch on "Run on startup". '
                 . 'The same script goes on every plug; each names itself. The first readings show up within a minute or two. Works on Shelly Plus / Gen3 plugs (Plug S etc.), not the older Gen1 plugs.',
             'note'       => 'The link carries this user\'s private token: plugs that run it report into THIS user\'s account, so never give the link to anyone else. '
-                . 'Others in the same home see these plugs without any script: the user shares "home" with them (update_connection_sharing, the same share that lets them use the lights and thermostats) and they then see the plugs\' use, cost and statistics read-only. '
-                . 'There is no Settings option for it; do it through the assistant. Naming and switching plugs stay with this user.',
+                . 'Others in the same home see these plugs without any script: the user shares "home" with them (update_connection_sharing, the same share that lets them use the lights and thermostats) and they then see and use the same plugs (use, cost, statistics, naming, switching): the plugs belong to the home, not to a person. '
+                . 'There is no Settings option for it; do it through the assistant.',
         ];
     }
 }

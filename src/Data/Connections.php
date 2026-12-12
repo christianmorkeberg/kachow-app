@@ -39,7 +39,7 @@ final class Connections
         'wishlist'     => 'view your gift wishlist',
         'calendar'     => 'view your calendar events',
         'cycle'        => 'view your menstrual cycle status (sensitive)',
-        'home'         => 'control your home devices (lights, thermostats) through your home agent (a grant to act) and see your smart plugs\' power use, cost and statistics (read only)',
+        'home'         => 'control your home devices (lights, thermostats) through your home agent (a grant to act) and use your smart plugs (the home\'s plugs: see their power use, cost and statistics, name and switch them)',
         'vinyls'       => 'view your vinyl record collection',
         'work_hours'   => 'view your clocked work hours (whether you are at work, hours per day or week)',
     ];

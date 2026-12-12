@@ -9,7 +9,7 @@ use App\Home\PlugPower;
 /** Tool: give a smart plug a name ("Dryer"), or clear it. */
 final class NamePlug implements Tool
 {
-    public function __construct(private PlugPower $plugs)
+    public function __construct(private PlugPower $plugs, private ?\App\Home\PlugOwner $owner = null)
     {
     }
 
@@ -38,6 +38,7 @@ final class NamePlug implements Tool
 
     public function execute(array $arguments, int $userId): array
     {
+        $userId = $this->owner?->resolve($userId)['owner_id'] ?? $userId;   // the plugs belong to the home: whoever in it asks acts on the same plugs
         $all = $this->plugs->plugs($userId);
         $key = PlugPower::match($all, (string) ($arguments['plug'] ?? ''));
         if ($key === null) {

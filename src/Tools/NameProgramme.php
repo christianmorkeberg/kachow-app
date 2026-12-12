@@ -10,7 +10,7 @@ use App\Home\PlugProfile;
 /** Tool: name one of an appliance's programmes ("Programme 2" of the dryer → "Cotton"), or clear the name. */
 final class NameProgramme implements Tool
 {
-    public function __construct(private PlugPower $plugs)
+    public function __construct(private PlugPower $plugs, private ?\App\Home\PlugOwner $owner = null)
     {
     }
 
@@ -40,6 +40,7 @@ final class NameProgramme implements Tool
 
     public function execute(array $arguments, int $userId): array
     {
+        $userId = $this->owner?->resolve($userId)['owner_id'] ?? $userId;   // the plugs belong to the home: whoever in it asks acts on the same plugs
         $all = $this->plugs->plugs($userId);
         $key = PlugPower::match($all, (string) ($arguments['plug'] ?? ''));
         if ($key === null) {

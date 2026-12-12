@@ -10,9 +10,9 @@ use App\Home\PlugPower;
 final class SetPlug implements Tool
 {
     /** How long to wait for the plug to confirm before answering "sent, not confirmed yet". */
-    private const WAIT_SECONDS = 15;
+    public const WAIT_SECONDS = 15;
 
-    public function __construct(private PlugPower $plugs, private int $waitSeconds = self::WAIT_SECONDS)
+    public function __construct(private PlugPower $plugs, private int $waitSeconds = self::WAIT_SECONDS, private ?\App\Home\PlugOwner $owner = null)
     {
     }
 
@@ -43,6 +43,7 @@ final class SetPlug implements Tool
 
     public function execute(array $arguments, int $userId): array
     {
+        $userId = $this->owner?->resolve($userId)['owner_id'] ?? $userId;   // the plugs belong to the home: whoever in it asks acts on the same plugs
         $state = strtolower(trim((string) ($arguments['state'] ?? '')));
         if (!in_array($state, ['on', 'off'], true)) {
             return ['set' => false, 'error' => 'state must be "on" or "off".'];
