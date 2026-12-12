@@ -40,6 +40,9 @@ final class GetPlugScript implements Tool
             'script_url' => 'https://' . $host . '/api/plug-script.php?t=' . $token,
             'steps'      => 'Open script_url in a browser (it shows the script as plain text) and copy ALL of it. Then, for EACH plug: open its web page on the home network (the plug\'s IP address) → Scripts → create a new script → paste → Save → Start, and switch on "Run on startup". '
                 . 'The same script goes on every plug; each names itself. The first readings show up within a minute or two. Works on Shelly Plus / Gen3 plugs (Plug S etc.), not the older Gen1 plugs.',
+            'note'       => 'The link carries this user\'s private token: plugs that run it report into THIS user\'s account, and the link must not be given to anyone else (another person\'s plugs would then show up in this account). '
+                . 'There is NO way to share plug readings with another person (no sharing scope covers them: "home" only lets a connection control lights and thermostats), and there is no Settings option for it — never describe one. '
+                . 'If they want to share plug data with someone, say plainly that it is not available yet and offer to note it as a development idea.',
         ];
     }
 }
