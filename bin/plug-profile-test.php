@@ -146,5 +146,8 @@ $pr = $cardP['plugs'][0]['period'];
 check('period: energy, cost, per-month figures and share', abs($pr['kwh'] - array_sum(array_column($runs3, 'kwh'))) < 0.01 && $pr['kr'] > 0 && abs($pr['per_month_kwh'] - $pr['kwh']) < 0.06 && $pr['share_pct'] === 100, json_encode($pr));
 $g0 = $cardP['plugs'][0]['programmes'][0];
 check('programme: cost stats, missed, habits and costs on recent runs', $g0['cost_stats']['n'] === 3 && $g0['missed']['kr'] > 0 && $g0['recent'][0]['cost'] !== null && array_sum($g0['habits']['hours']) === 3, json_encode([$g0['cost_stats'], $g0['missed']]));
+$rc0 = $g0['recent'][0]['curve'] ?? null;
+check('recent runs carry their own curve on the programme buckets', is_array($rc0) && count($rc0) >= count($g0['curve']), json_encode($rc0));
+check('runCurve: mean per bucket, short last bucket averaged', PlugProfile::runCurve(['w' => [10, 20, 30, 40, 50]], 2) === [15.0, 35.0, 50.0], json_encode(PlugProfile::runCurve(['w' => [10, 20, 30, 40, 50]], 2)));
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

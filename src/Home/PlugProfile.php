@@ -142,6 +142,24 @@ final class PlugProfile
     }
 
     /**
+     * One run's own power per bucket, on the same buckets as the programme's average curve, so the card can draw it over that curve: [mean watts per bucket, …].
+     * A short last bucket is averaged over what it has.
+     *
+     * @param array{w:list<float|int>} $run
+     * @return list<float>
+     */
+    public static function runCurve(array $run, int $bucket): array
+    {
+        $out = [];
+        for ($b0 = 0, $n = count($run['w']); $b0 < $n; $b0 += $bucket) {
+            $seg   = array_slice($run['w'], $b0, $bucket);
+            $out[] = round(array_sum($seg) / count($seg), 1);
+        }
+
+        return $out;
+    }
+
+    /**
      * What one typical run costs if it starts at each of the given moments (the first is "now", the others whole hours ahead), with the hourly all-in prices. A start
      * whose run reaches into an hour without a price is left out.
      *
@@ -493,10 +511,11 @@ final class PlugProfile
                 'cost_stats'  => $costStats,
                 'missed'      => $prices === [] ? null : self::missedSavings($g['runs'], $prices),
                 'habits'      => self::habits($g['runs'], $tz),
-                'recent'      => array_map(static function (array $r) use ($at, $prices): array {
+                'recent'      => array_map(static function (array $r) use ($at, $prices, $prof): array {
                     $c = self::runCostAt($r, $r['start'], $prices);
 
-                    return ['at' => $at($r['start'], 'D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']), 'cost' => $c === null ? null : round($c, 2)];
+                    return ['at' => $at($r['start'], 'D j M H:i'), 'minutes' => $r['minutes'], 'kwh' => round($r['kwh'], 2), 'peak_w' => round($r['peak']), 'cost' => $c === null ? null : round($c, 2),
+                        'curve' => self::runCurve($r, $prof['bucket_min'])];
                 }, $recent),
             ];
         }
