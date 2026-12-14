@@ -199,6 +199,7 @@ final class ToolRegistry
         $registry->register(new SetNotificationBanner(new \App\Data\NotificationPrefs()));
         $registry->register(new NameProgramme($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new LabelRun($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
+        $registry->register(new NotifyWhenDone($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new GetPlugProfile($plugPower, PowerPrices::standard(), new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new GetPlugScript($apiTokens));
         $registry->register(new GetWorkHours($workEvents));

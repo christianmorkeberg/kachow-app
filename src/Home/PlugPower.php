@@ -207,6 +207,58 @@ final class PlugPower
         }
     }
 
+    /** Turns the "tell me when it is done" push for one person and plug on or off. False when the table is missing. */
+    public function doneSubscribe(int $userId, string $plug, bool $on): bool
+    {
+        try {
+            $this->db->prepare('DELETE FROM plug_done_notify WHERE user_id = :u AND plug = :p')->execute([':u' => $userId, ':p' => $plug]);
+            if (!$on) {
+                return true;
+            }
+
+            return $this->db->prepare('INSERT INTO plug_done_notify (user_id, plug, created_at) VALUES (:u, :p, :c)')->execute([':u' => $userId, ':p' => $plug, ':c' => gmdate('Y-m-d H:i:s')]);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Who asked to be told when which plug is done: user, plug, since (unix) and the start (unix) of the last run announced.
+     *
+     * @return list<array{user_id:int, plug:string, since:int, notified:?int}>
+     */
+    public function doneSubscriptions(?int $userId = null): array
+    {
+        try {
+            $st = $this->db->prepare('SELECT user_id, plug, created_at, notified_run_start FROM plug_done_notify' . ($userId === null ? '' : ' WHERE user_id = :u'));
+            $st->execute($userId === null ? [] : [':u' => $userId]);
+            $utc = new DateTimeZone('UTC');
+
+            return array_map(static fn (array $r): array => [
+                'user_id'  => (int) $r['user_id'],
+                'plug'     => (string) $r['plug'],
+                'since'    => (new DateTimeImmutable((string) $r['created_at'], $utc))->getTimestamp(),
+                'notified' => $r['notified_run_start'] === null ? null : (new DateTimeImmutable((string) $r['notified_run_start'], $utc))->getTimestamp(),
+            ], $st->fetchAll());
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** Claims the announcement of the run that started at $startTs for this person and plug: true for the one caller that gets it (overlapping runs never announce twice). */
+    public function claimDone(int $userId, string $plug, int $startTs): bool
+    {
+        try {
+            $st = $this->db->prepare('UPDATE plug_done_notify SET notified_run_start = :s WHERE user_id = :u AND plug = :p AND (notified_run_start IS NULL OR notified_run_start < :s2)');
+            $at = gmdate('Y-m-d H:i:s', $startTs);
+            $st->execute([':s' => $at, ':s2' => $at, ':u' => $userId, ':p' => $plug]);
+
+            return $st->rowCount() === 1;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /**
      * The programme names the user gave single runs ("that run was Cotton 30"): plug => [run start (unix, UTC) => name]. Empty when the table is missing.
      *

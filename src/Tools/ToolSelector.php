@@ -91,7 +91,7 @@ final class ToolSelector
         ],
         // Electricity price per kWh (spot + tariffs), cheapest hours for the dishwasher / washer.
         'power' => [
-            'get_power_prices', 'get_plug_power', 'get_plug_profile', 'name_plug', 'set_plug', 'name_programme', 'label_run', 'get_plug_script',
+            'get_power_prices', 'get_plug_power', 'get_plug_profile', 'name_plug', 'set_plug', 'name_programme', 'label_run', 'notify_when_done', 'get_plug_script',
         ],
         // The full-screen wall display: its sign-in link.
         'kiosk' => [

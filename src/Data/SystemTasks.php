@@ -51,6 +51,12 @@ final class SystemTasks
             'description' => 'Energinet publishes the next day\'s electricity prices once a day (around 13:00). From noon this fetches them into the database and tries again every 15 minutes until tomorrow is complete, so the Plugs and Electricity cards never wait for (or fail on) the web service. Once everything is in, a run is one query.',
             'script' => 'spot-prices-cron.php', 'frequency' => 'minutes', 'time_of_day' => null, 'day_of_week' => null, 'interval_minutes' => 15,
         ],
+        'plug_done' => [
+            'label'       => 'Appliance done',
+            'description' => 'Every minute checks the smart plugs people asked to be told about (notify_when_done): when a run has finished (under 15 W for 10 minutes) it sends the push once, '
+                . 'with the programme, the length, the energy and what it cost. Needs a cPanel entry every minute, or the dispatcher.',
+            'script' => 'plug-done-cron.php', 'frequency' => 'minutes', 'time_of_day' => null, 'day_of_week' => null, 'interval_minutes' => 1,
+        ],
         'home_sync' => [
             'label'       => 'Home device list',
             'description' => 'Refreshes the saved name-to-id list of lights and devices, and which radiator thermostats are paired, through the home agent.',

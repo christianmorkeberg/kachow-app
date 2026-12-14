@@ -31,9 +31,16 @@ final class NotificationTypes
     public const CHAT_REPLY = 'chat_reply';
     public const FOLLOW_UP = 'follow_up';
     public const RECRUITER = 'recruiter';
+    public const PLUG_DONE = 'plug_done';
 
     /** @var array<string, array{label:string, description:string, default:bool, admin?:bool, banner?:bool}> */
     private const CATALOGUE = [
+        // Sent by bin/plug-done-cron.php when a run of an appliance on a smart plug has finished and the person asked to be told for that plug (notify_when_done). Each person opts in per plug.
+        self::PLUG_DONE => [
+            'label'       => 'Appliance is done',
+            'description' => 'When the washer, dryer or dishwasher you asked about has finished its run (tell the assistant "let me know when the washer is done").',
+            'default'     => true,
+        ],
         // A recruiter opened one of the links to the recruiter chat, or left a message there (App\Recruiter). Developer/owner only.
         self::RECRUITER => [
             'label'       => 'Recruiter links',
@@ -166,6 +173,7 @@ final class NotificationTypes
         self::MOMS_DEADLINE  => 'moms',       // the quarter awaiting filing
         self::WORK_CLOCK_GAP => 'work_yesterday', // yesterday's hours, to fill in the skipped visit
         self::FEEDBACK_REPORT => 'feedback',  // the open reports (admin)
+        self::PLUG_DONE      => 'plug_profile', // the appliance profiles
         self::ROUTINE_ASK    => 'routines',   // fallback only: the push itself links to /?ask=<id> (a Run / Skip sheet)
     ];
 
