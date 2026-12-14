@@ -208,6 +208,44 @@ final class PlugPower
     }
 
     /**
+     * The programme names the user gave single runs ("that run was Cotton 30"): plug => [run start (unix, UTC) => name]. Empty when the table is missing.
+     *
+     * @return array<string, array<int,string>>
+     */
+    public function runLabels(int $userId): array
+    {
+        try {
+            $st = $this->db->prepare('SELECT plug, run_start, name FROM plug_run_labels WHERE user_id = :u');
+            $st->execute([':u' => $userId]);
+            $out = [];
+            foreach ($st->fetchAll() as $r) {
+                $out[(string) $r['plug']][(new DateTimeImmutable((string) $r['run_start'], new DateTimeZone('UTC')))->getTimestamp()] = (string) $r['name'];
+            }
+
+            return $out;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** Gives one run (by its start, unix UTC) the name of the programme it was; an empty name removes the label. False when the table is missing. */
+    public function labelRun(int $userId, string $plug, int $startTs, string $name): bool
+    {
+        $name = mb_substr(trim($name), 0, 60);
+        $at   = gmdate('Y-m-d H:i:s', $startTs);
+        try {
+            $this->db->prepare('DELETE FROM plug_run_labels WHERE user_id = :u AND plug = :p AND run_start = :s')->execute([':u' => $userId, ':p' => $plug, ':s' => $at]);
+            if ($name === '') {
+                return true;
+            }
+
+            return $this->db->prepare('INSERT INTO plug_run_labels (user_id, plug, run_start, name) VALUES (:u, :p, :s, :n)')->execute([':u' => $userId, ':p' => $plug, ':s' => $at, ':n' => $name]);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Names a programme by its typical length and energy: replaces the saved programme of that plug nearest to it (the same one, renamed), else adds one. An empty name
      * removes it. Returns false when the table is missing.
      */

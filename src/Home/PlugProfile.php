@@ -393,14 +393,53 @@ final class PlugProfile
      *
      * @return list<array<string,mixed>>
      */
-    public static function plugProgrammes(array $runs, array $saved, array $prices, int $now, ?int $finishBy, string $tz = 'Europe/Copenhagen'): array
+    public static function plugProgrammes(array $runs, array $saved, array $prices, int $now, ?int $finishBy, string $tz = 'Europe/Copenhagen', array $labels = []): array
     {
         $zone = new DateTimeZone($tz);
         $at   = static fn (int $ts, string $f): string => (new DateTimeImmutable('@' . $ts))->setTimezone($zone)->format($f);
         $out   = [];
         $taken = [];
         $n     = 0;
-        $groups = self::programmes($runs);
+        // Runs the user named ("that one was Cotton 30") form the programme of that name, however alike they are to the rest. An unnamed run that looks almost the same as a named
+        // one (length and energy) joins it, run by run; everything else is clustered as before.
+        $byLabel = [];
+        $free    = [];
+        foreach ($runs as $r) {
+            $lab = $labels[$r['start']] ?? null;
+            if ($lab !== null && trim($lab) !== '') {
+                $byLabel[mb_strtolower(trim($lab))]['name'] = trim($lab);
+                $byLabel[mb_strtolower(trim($lab))]['runs'][] = $r;
+            } else {
+                $free[] = $r;
+            }
+        }
+        $median = static function (array $v): float {
+            sort($v);
+
+            return (float) $v[(int) floor((count($v) - 1) / 2)];
+        };
+        $centres = array_map(static fn (array $lg): array => ['minutes' => $median(array_column($lg['runs'], 'minutes')), 'kwh' => $median(array_column($lg['runs'], 'kwh'))], $byLabel);
+        $rest = [];
+        foreach ($free as $r) {
+            $best = null;
+            foreach ($centres as $k => $c) {
+                $d = self::dist($r, $c);
+                if ($d <= self::SAME_PROGRAMME && ($best === null || $d < $best[1])) {
+                    $best = [$k, $d];
+                }
+            }
+            if ($best !== null) {
+                $byLabel[$best[0]]['runs'][] = $r;
+            } else {
+                $rest[] = $r;
+            }
+        }
+        $groups = self::programmes($rest);
+        foreach ($byLabel as $lg) {
+            usort($lg['runs'], static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+            $groups[] = ['runs' => $lg['runs'], 'other' => false, 'label' => $lg['name']];
+        }
+        usort($groups, static fn (array $a, array $b): int => ($a['other'] <=> $b['other']) ?: count($b['runs']) <=> count($a['runs']));
         $single = count($groups) === 1 && !$groups[0]['other'];
         foreach ($groups as $g) {
             $prof = self::profile($g['runs']);
@@ -408,8 +447,8 @@ final class PlugProfile
                 continue;
             }
             $n++;
-            $name = null;
-            if (!$g['other']) {
+            $name = $g['label'] ?? null;
+            if ($name === null && !$g['other']) {
                 $hit = self::savedName(['minutes' => $prof['typical_min'], 'kwh' => $prof['kwh_median']], $saved, $taken);
                 if ($hit !== null) {
                     $name = $hit['name'];
@@ -496,7 +535,7 @@ final class PlugProfile
      *
      * @return array<string,mixed>
      */
-    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, array $names = [], string $tz = 'Europe/Copenhagen'): array
+    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, array $names = [], string $tz = 'Europe/Copenhagen', array $labels = []): array
     {
         $cards = [];
         $runsBy = [];
@@ -507,7 +546,7 @@ final class PlugProfile
         }
         foreach ($plugs as $p) {
             $runs = $runsBy[$p['plug']];
-            $progs = self::plugProgrammes($runs, $names[$p['plug']] ?? [], $prices, $now, $finishBy, $tz);
+            $progs = self::plugProgrammes($runs, $names[$p['plug']] ?? [], $prices, $now, $finishBy, $tz, $labels[$p['plug']] ?? []);
             if ($progs === []) {
                 continue;
             }

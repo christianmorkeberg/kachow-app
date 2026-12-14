@@ -29,7 +29,7 @@ final class GetPlugProfile implements Tool
         return 'The typical power profile of the user\'s appliances on smart plugs (tumble dryer, washing machine, dishwasher …): how long a run lasts, its energy (kWh), its peak and the curve over time, '
             . 'averaged over the runs seen — and what one run costs if it starts now or at each hour ahead with the hourly electricity price, and the cheapest start. Use for "what does the dryer use per run", '
             . '"when is the cheapest time to run the washer", "how much would I save by waiting". `plug` narrows to one (its name); `days` how far back to look (default 30). '
-            . 'Each appliance is split into PROGRAMMES (runs of similar length and energy, e.g. a long and a short dryer run), called "Programme 1, 2 …" until the user names them (name_programme); the answer lists them separately. Needs a few runs per appliance to mean much; say how many runs it is based on. Always-on plugs (freezer) have no runs and are left out.';
+            . 'Each appliance is split into PROGRAMMES (runs of similar length and energy, e.g. a long and a short dryer run), called "Programme 1, 2 …" until the user names them (name_programme; label_run when they say which programme ONE run was); the answer lists them separately. Needs a few runs per appliance to mean much; say how many runs it is based on. Always-on plugs (freezer) have no runs and are left out.';
     }
 
     public function parameters(): array
@@ -100,7 +100,7 @@ final class GetPlugProfile implements Tool
                 $finishBy = $d->getTimestamp();
             }
         }
-        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId));
+        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId), 'Europe/Copenhagen', $this->plugs->runLabels($userId));
         $card['prices_error'] = $pricesError;   // why there are no prices (shown on the card, so a failing price service is visible and not just "not available")
         // The merged 'Plugs' card also shows what the plugs use right now: today's consumption card rides along (the card's live circle and its consumption view start from it).
         $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices->forUser($userId), $from, $to);

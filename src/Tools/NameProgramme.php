@@ -49,7 +49,7 @@ final class NameProgramme implements Tool
         $now   = time();
         $runs  = PlugProfile::runs($this->plugs->readings($userId, $key, $now - 90 * 86400, $now));
         $saved = $this->plugs->programmeNames($userId)[$key] ?? [];
-        $progs = PlugProfile::plugProgrammes($runs, $saved, [], $now, null);
+        $progs = PlugProfile::plugProgrammes($runs, $saved, [], $now, null, 'Europe/Copenhagen', $this->plugs->runLabels($userId)[$key] ?? []);
         $want  = trim((string) ($arguments['programme'] ?? ''));
         $hit   = null;
         foreach ($progs as $g) {
