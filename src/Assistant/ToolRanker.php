@@ -97,6 +97,41 @@ final class ToolRanker
     }
 
     /**
+     * What fills a targeted list of top N, in chars, each tool counted once in the first part it belongs to: core, then matched areas, then new, then the
+     * user's top N; plus every matched area with the size of its own tools (areas overlap, so those do not add up). For Insights: which part to trim.
+     *
+     * @param array{matched: list<string>, new: list<string>, core: list<string>} $plan
+     * @param array<string, int>    $ranks
+     * @param array<string, int>    $sizes      tool → chars
+     * @param array<string, list<string>> $groupTools matched area → its tools
+     * @return array{core:int, matched:int, new:int, top:int, total:int, groups: array<string, int>}
+     */
+    public static function parts(array $plan, array $ranks, array $sizes, array $groupTools, int $n = self::TARGET_N): array
+    {
+        $seen  = [];
+        $chars = static function (array $names) use (&$seen, $sizes): int {
+            $sum = 0;
+            foreach ($names as $t) {
+                if (!isset($seen[$t]) && isset($sizes[$t])) {
+                    $seen[$t] = true;
+                    $sum += $sizes[$t];
+                }
+            }
+
+            return $sum;
+        };
+        $out = ['core' => $chars($plan['core']), 'matched' => $chars($plan['matched']), 'new' => $chars($plan['new']),
+            'top' => $chars(array_keys(array_filter($ranks, static fn (int $r): bool => $r <= $n)))];
+        $out['total']  = $out['core'] + $out['matched'] + $out['new'] + $out['top'];
+        $out['groups'] = [];
+        foreach ($groupTools as $g => $tools) {
+            $out['groups'][$g] = array_sum(array_map(static fn (string $t): int => $sizes[$t] ?? 0, $tools));
+        }
+
+        return $out;
+    }
+
+    /**
      * For each tool the model really called: would it have been there, and why (matched / core / new / its rank)?
      *
      * @param array{matched: list<string>, new: list<string>, core: list<string>} $plan

@@ -61,12 +61,25 @@ final class ToolShadow
         return $known;
     }
 
-    /** @param array<int, int> $sizes @param list<array<string, mixed>> $called */
-    public function record(int $userId, int $totalChars, array $sizes, array $called): void
+    /**
+     * @param array<int, int>             $sizes
+     * @param list<array<string, mixed>>  $called
+     * @param array<string, mixed>|null   $parts what fills the targeted list (ToolRanker::parts); kept only once the `parts` column exists (2026-12-15 migration)
+     */
+    public function record(int $userId, int $totalChars, array $sizes, array $called, ?array $parts = null): void
     {
-        $this->pdo()->prepare('INSERT INTO tool_shadow_log (user_id, total_chars, sizes, called) VALUES (:u, :t, :s, :c)')->execute([
-            ':u' => $userId, ':t' => $totalChars, ':s' => json_encode($sizes), ':c' => json_encode($called, JSON_UNESCAPED_UNICODE),
-        ]);
+        $args = [':u' => $userId, ':t' => $totalChars, ':s' => json_encode($sizes), ':c' => json_encode($called, JSON_UNESCAPED_UNICODE)];
+        if ($parts !== null) {
+            try {
+                $this->pdo()->prepare('INSERT INTO tool_shadow_log (user_id, total_chars, sizes, called, parts) VALUES (:u, :t, :s, :c, :p)')
+                    ->execute($args + [':p' => json_encode($parts)]);
+
+                return;
+            } catch (\Throwable) {
+                // no `parts` column yet: record the rest as before
+            }
+        }
+        $this->pdo()->prepare('INSERT INTO tool_shadow_log (user_id, total_chars, sizes, called) VALUES (:u, :t, :s, :c)')->execute($args);
     }
 
     /**
@@ -78,9 +91,15 @@ final class ToolShadow
     public function overview(?int $days): array
     {
         try {
-            $sql  = 'SELECT total_chars, sizes, called FROM tool_shadow_log' . ($days !== null ? ' WHERE created_at >= :since' : '');
-            $st   = $this->pdo()->prepare($sql);
-            $st->execute($days !== null ? [':since' => gmdate('Y-m-d H:i:s', time() - $days * 86400)] : []);
+            $where = $days !== null ? ' WHERE created_at >= :since' : '';
+            $bind  = $days !== null ? [':since' => gmdate('Y-m-d H:i:s', time() - $days * 86400)] : [];
+            try {
+                $st = $this->pdo()->prepare('SELECT total_chars, sizes, called, parts FROM tool_shadow_log' . $where);
+                $st->execute($bind);
+            } catch (\Throwable) {
+                $st = $this->pdo()->prepare('SELECT total_chars, sizes, called, NULL AS parts FROM tool_shadow_log' . $where);   // before the parts column
+                $st->execute($bind);
+            }
             $rows = $st->fetchAll();
         } catch (\Throwable $e) {
             return ['ok' => false, 'error' => 'The shadow table is not there yet (run the migration 2026-11-11_tool_shadow.sql).'];
@@ -112,6 +131,7 @@ final class ToolShadow
         }
         $t = max(1, count($rows));
         $out['full_chars_avg'] = (int) round($full / $t);
+        $out['parts']          = self::partsOverview(array_map(static fn (array $r): ?array => $r['parts'] !== null ? (json_decode((string) $r['parts'], true) ?: null) : null, $rows));
         foreach ($per as $n => $p) {
             arsort($p['missed_tools']);
             $out['sizes'][] = [
@@ -125,6 +145,37 @@ final class ToolShadow
         }
 
         return $out;
+    }
+
+    /**
+     * What fills the targeted list, over the turns that logged it: the average chars of each part, and per matched area how often it matched and how big it is.
+     *
+     * @param list<array<string, mixed>|null> $parts
+     * @return array{turns:int, avg: array<string, int>, groups: list<array{group:string, turns:int, share:float, chars:int}>}
+     */
+    public static function partsOverview(array $parts): array
+    {
+        $parts = array_values(array_filter($parts, 'is_array'));
+        $n     = count($parts);
+        $avg   = [];
+        foreach (['core', 'matched', 'new', 'top', 'total'] as $k) {
+            $avg[$k] = $n > 0 ? (int) round(array_sum(array_map(static fn (array $p): int => (int) ($p[$k] ?? 0), $parts)) / $n) : 0;
+        }
+        $groups = [];
+        foreach ($parts as $p) {
+            foreach ((array) ($p['groups'] ?? []) as $g => $chars) {
+                $groups[$g] ??= ['group' => (string) $g, 'turns' => 0, 'share' => 0.0, 'chars' => 0];
+                $groups[$g]['turns']++;
+                $groups[$g]['chars'] = max($groups[$g]['chars'], (int) $chars);
+            }
+        }
+        foreach ($groups as &$g) {
+            $g['share'] = round($g['turns'] / max(1, $n), 4);
+        }
+        unset($g);
+        usort($groups, static fn (array $a, array $b): int => ($b['turns'] * $b['chars']) <=> ($a['turns'] * $a['chars']));
+
+        return ['turns' => $n, 'avg' => $avg, 'groups' => $groups];
     }
 
     public function purge(int $days = 180): int

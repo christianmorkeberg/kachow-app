@@ -149,5 +149,23 @@ $called2 = json_decode((string) $db->query('SELECT called FROM tool_shadow_log O
 check('the shadow does not judge more_tools itself', !in_array('more_tools', array_column($called2, 'tool'), true));
 $db->exec("INSERT OR REPLACE INTO app_flags (flag_key, flag_value) VALUES ('tool_targeting', 'off')");
 
+echo "6) what fills the targeted list (parts)\n";
+$sizesP = ['c1' => 100, 'm1' => 50, 'm2' => 70, 'n1' => 20, 'r1' => 10, 'r2' => 5, 'r31' => 999];
+$planP  = ['core' => ['c1'], 'matched' => ['m1', 'm2', 'c1'], 'new' => ['n1', 'm1']];
+$p = ToolRanker::parts($planP, ['r1' => 1, 'm2' => 2, 'r2' => 3, 'r31' => 31], $sizesP, ['shopping' => ['m1', 'c1'], 'calendar' => ['m2']]);
+check('each tool counted once, in the first part it belongs to (core, matched, new, top N)', [$p['core'], $p['matched'], $p['new'], $p['top'], $p['total']] === [100, 120, 20, 15, 255], json_encode($p));
+check('each matched area with its own full size', $p['groups'] === ['shopping' => 150, 'calendar' => 70], json_encode($p['groups']));
+$ov = ToolShadow::partsOverview([$p, null, ['core' => 100, 'matched' => 0, 'new' => 0, 'top' => 15, 'total' => 115, 'groups' => []]]);
+check('overview: averages over the turns that logged parts', $ov['turns'] === 2 && $ov['avg']['matched'] === 60 && $ov['avg']['total'] === 185, json_encode($ov['avg']));
+check('overview: per area how often (share) and how big, heaviest first', ($ov['groups'][0]['group'] ?? '') === 'shopping' && $ov['groups'][0]['share'] === 0.5 && $ov['groups'][0]['chars'] === 150, json_encode($ov['groups']));
+$before = (int) $db->query('SELECT COUNT(*) FROM tool_shadow_log')->fetchColumn();
+(new ToolShadow())->record(1, 1000, [10 => 100], [], $p);
+check('without the parts column a row is still recorded (as before)', (int) $db->query('SELECT COUNT(*) FROM tool_shadow_log')->fetchColumn() === $before + 1);
+check('…and the overview still works', ((new ToolShadow())->overview(null)['parts']['turns'] ?? -1) === 0);
+$db->exec('ALTER TABLE tool_shadow_log ADD COLUMN parts TEXT NULL');
+(new ToolShadow())->record(1, 1000, [10 => 100], [], $p);
+$ovDb = (new ToolShadow())->overview(null)['parts'] ?? [];
+check('with the column the parts are stored and read back', ($ovDb['turns'] ?? 0) === 1 && ($ovDb['avg']['total'] ?? 0) === 255, json_encode($ovDb));
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

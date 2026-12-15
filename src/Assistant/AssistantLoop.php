@@ -830,7 +830,7 @@ final class AssistantLoop
      * (external APIs), and everything else (buildContents, DB, our code). The last
      * Gemini call's network split (conn/tls/think) shows distance-to-Google vs model.
      */
-    /** @var array{user:int, plan:array<string, mixed>, ranks:array<string, int>}|null this turn's would-be targeted tool list (shadow mode) */
+    /** @var array{user:int, plan:array<string, mixed>, ranks:array<string, int>, parts:array<string, mixed>}|null this turn's would-be targeted tool list (shadow mode) */
     private ?array $shadowPlan = null;
     /** @var bool this turn runs on the targeted tool list (so `more_tools` is on offer and answered by the loop) */
     private bool $targeted = false;
@@ -839,7 +839,7 @@ final class AssistantLoop
      * The targeted tool list this turn would have had (see ToolRanker). Best effort: null when the shadow tables are not there yet or anything fails.
      *
      * @param list<string> $ruleGroups
-     * @return array{user:int, plan:array<string, mixed>, ranks:array<string, int>}|null
+     * @return array{user:int, plan:array<string, mixed>, ranks:array<string, int>, parts:array<string, mixed>}|null
      */
     private function planShadow(int $userId, array $ruleGroups): ?array
     {
@@ -856,7 +856,7 @@ final class AssistantLoop
             $ranks  = ToolRanker::ranks(ToolRanker::scores($shadow->callsFor($userId, $now), $now));
             $plan   = ToolRanker::plan($sizes, ToolSelector::toolsFor($ruleGroups), $ranks, $shadow->firstSeen(array_keys($sizes), $now), $now);
 
-            return ['user' => $userId, 'plan' => $plan, 'ranks' => $ranks];
+            return ['user' => $userId, 'plan' => $plan, 'ranks' => $ranks, 'parts' => ToolRanker::parts($plan, $ranks, $sizes, ToolSelector::groupTools($ruleGroups))];
         } catch (Throwable $e) {
             error_log('tool shadow plan: ' . $e->getMessage());
 
@@ -874,7 +874,7 @@ final class AssistantLoop
         }
         try {
             $called = ToolRanker::evaluate($s['plan'], $s['ranks'], array_map(static fn (array $c): string => (string) $c['name'], $this->lastCalls));
-            (new \App\Diagnostics\ToolShadow())->record($s['user'], (int) $s['plan']['total'], $s['plan']['sizes'], $called);
+            (new \App\Diagnostics\ToolShadow())->record($s['user'], (int) $s['plan']['total'], $s['plan']['sizes'], $called, $s['parts'] ?? null);
         } catch (Throwable $e) {
             error_log('tool shadow record: ' . $e->getMessage());
         }

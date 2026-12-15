@@ -578,13 +578,31 @@ final class ToolSelector
     public static function toolsFor(array $groups): array
     {
         $out = [];
-        foreach ($groups as $g) {
-            foreach (self::GROUPS[$g] ?? [] as $tool) {
+        foreach (self::groupTools($groups) as $tools) {
+            foreach ($tools as $tool) {
                 $out[$tool] = true;
             }
         }
 
         return array_keys($out);
+    }
+
+    /**
+     * Each known routing group's tool names (unknown groups are left out).
+     *
+     * @param list<string> $groups
+     * @return array<string, list<string>>
+     */
+    public static function groupTools(array $groups): array
+    {
+        $out = [];
+        foreach ($groups as $g) {
+            if (isset(self::GROUPS[$g])) {
+                $out[$g] = self::GROUPS[$g];
+            }
+        }
+
+        return $out;
     }
 
     /**
