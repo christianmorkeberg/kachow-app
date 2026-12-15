@@ -6,6 +6,7 @@ namespace App\Tools;
 
 use App\Data\ApiTokens;
 use App\Data\LocationPoints;
+use App\Support\AppUrl;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -49,7 +50,6 @@ final class GetLocationTrackingSetup implements Tool
     {
         $rotate = !empty($arguments['rotate']);
         $token  = $rotate ? $this->tokens->rotate($userId, self::SCOPE) : $this->tokens->ensure($userId, self::SCOPE);
-        $host   = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
 
         $latest = $this->points->latest($userId);
         $status = 'No points received yet.';
@@ -69,7 +69,7 @@ final class GetLocationTrackingSetup implements Tool
 
         return [
             'rotated'     => $rotate,
-            'upload_url'  => 'https://' . $host . '/api/owntracks.php?t=' . $token,
+            'upload_url'  => AppUrl::base() . '/api/owntracks.php?t=' . $token,
             'status'      => $status,
             'health'      => $health,
             'if_stopped'  => 'When health is "stopped", OwnTracks has quietly died: tell the user to open the app '

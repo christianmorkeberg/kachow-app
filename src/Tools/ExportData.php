@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tools;
 
 use App\Data\Users;
+use App\Support\AppUrl;
 use App\Support\DataExport;
 use App\Support\ExportPage;
 use App\Support\Timesheet;
@@ -152,8 +153,7 @@ final class ExportData implements Tool
         if (isset($built['error'])) {
             return ['error' => $built['error']];
         }
-        $host = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
-        $base = 'https://' . $host . '/api/export.php?spec=' . rawurlencode(json_encode($spec, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $base = AppUrl::base() . '/api/export.php?spec=' . rawurlencode(json_encode($spec, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         $csvUrl   = $base . '&format=csv';
         $printUrl = $base . '&format=html';
@@ -168,7 +168,7 @@ final class ExportData implements Tool
             '_render' => [
                 'kind' => 'export_preview', 'title' => ((string) ($spec['title'] ?? '')) !== '' ? $spec['title'] : ($spec['layout'] === 'timesheet' ? ($lang === 'da' ? 'Timeseddel' : 'Timesheet') : DataExport::label($source)),
                 'summary' => $line, 'print_url' => $printUrl, 'csv_url' => $csvUrl, 'pdf_url' => $pdfUrl,
-            ] + (!empty($built['year']) ? ['zip_url' => 'https://' . $host . '/api/bilag-zip.php?year=' . (int) $built['year']] : []),
+            ] + (!empty($built['year']) ? ['zip_url' => AppUrl::base() . '/api/bilag-zip.php?year=' . (int) $built['year']] : []),
         ];
     }
 

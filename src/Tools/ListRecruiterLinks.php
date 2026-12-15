@@ -6,6 +6,7 @@ namespace App\Tools;
 
 use App\Data\Users;
 use App\Recruiter\RecruiterLinks;
+use App\Support\AppUrl;
 
 /** Tool (owner/admin only): the recruiter links with their state, usage and opens, and the messages recruiters have left. */
 final class ListRecruiterLinks implements Tool
@@ -37,12 +38,12 @@ final class ListRecruiterLinks implements Tool
         if (!$this->users->isAdmin($userId)) {
             return ['error' => 'Recruiter links are only available to the owner.'];
         }
-        $host = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
+        $host = AppUrl::host();
         $out  = [];
         foreach ($this->links->list($userId) as $l) {
             $out[] = [
                 'id' => (int) $l['id'], 'label' => $l['label'], 'company' => $l['company'], 'role' => $l['role_title'], 'state' => RecruiterLinks::state($l),
-                'url' => 'https://' . $host . '/meet/' . $l['token'], 'opened' => (int) $l['open_count'], 'first_opened_at' => \App\Support\LocalTime::label($l['first_opened_at']), 'last_opened_at' => \App\Support\LocalTime::label($l['last_opened_at']),
+                'url' => AppUrl::base() . '/meet/' . $l['token'], 'opened' => (int) $l['open_count'], 'first_opened_at' => \App\Support\LocalTime::label($l['first_opened_at']), 'last_opened_at' => \App\Support\LocalTime::label($l['last_opened_at']),
                 'messages' => (int) $l['messages_used'] . '/' . (int) $l['message_cap'], 'tokens' => (int) $l['tokens_used'] . '/' . (int) $l['token_cap'], 'expires_at' => \App\Support\LocalTime::label($l['expires_at']),
             ];
         }

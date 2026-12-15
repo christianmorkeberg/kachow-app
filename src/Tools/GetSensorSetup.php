@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tools;
 
 use App\Data\ApiTokens;
+use App\Support\AppUrl;
 
 /**
  * Tool: the web address a sensor reports to (a Pico, a Shelly, an iPhone shortcut — anything that can open a URL), so
@@ -41,8 +42,7 @@ final class GetSensorSetup implements Tool
     public function execute(array $arguments, int $userId): array
     {
         $token = !empty($arguments['rotate']) ? $this->tokens->rotate($userId, self::SCOPE) : $this->tokens->ensure($userId, self::SCOPE);
-        $host  = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
-        $url   = 'https://' . $host . '/api/sensor.php?t=' . $token;
+        $url   = AppUrl::base() . '/api/sensor.php?t=' . $token;
 
         return [
             'rotated'  => !empty($arguments['rotate']),

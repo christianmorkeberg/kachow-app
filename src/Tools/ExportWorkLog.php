@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tools;
 
 use App\Data\WorkLog;
+use App\Support\AppUrl;
 
 /**
  * Tool: produce a CSV download of the work log for a period (date, job, hours,
@@ -61,8 +62,7 @@ final class ExportWorkLog implements Tool
             'to'   => $to,
             'job'  => $job,
         ], static fn ($v): bool => $v !== null && $v !== '');
-        $host = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
-        $url  = 'https://' . $host . '/api/work-log-export.php' . ($query !== [] ? '?' . http_build_query($query) : '');
+        $url  = AppUrl::base() . '/api/work-log-export.php' . ($query !== [] ? '?' . http_build_query($query) : '');
 
         return ['period' => $label, 'count' => $count, 'download_url' => $url];
     }

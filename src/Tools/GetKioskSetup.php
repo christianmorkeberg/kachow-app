@@ -6,6 +6,7 @@ namespace App\Tools;
 
 use App\Auth\KioskAccess;
 use App\Data\ApiTokens;
+use App\Support\AppUrl;
 
 /**
  * Tool: the link that sets up a wall display (the kiosk) — open it once on the device and it stays signed in to the kiosk only.
@@ -45,12 +46,11 @@ final class GetKioskSetup implements Tool
     {
         $rotate = !empty($arguments['rotate']);
         $token  = $rotate ? $this->tokens->rotate($userId, KioskAccess::SCOPE) : $this->tokens->ensure($userId, KioskAccess::SCOPE);
-        $host   = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
         $ago    = $this->tokens->secondsSinceUse($userId, KioskAccess::SCOPE);
 
         return [
             'rotated'    => $rotate,
-            'kiosk_link' => 'https://' . $host . '/kiosk.php?t=' . $token,
+            'kiosk_link' => AppUrl::base() . '/kiosk.php?t=' . $token,
             'last_used'  => $ago === null ? 'never' : $ago . ' seconds ago',
             'how_to'     => 'Open the link once on the display device (it remembers it and the address becomes plain /kiosk.php), then add it to the '
                 . 'home screen or bookmark it. In the app it is also under the menu → Kiosk (for the logged-in user).',

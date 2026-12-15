@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tools;
 
 use App\Data\Receipts;
+use App\Support\AppUrl;
 
 /**
  * Tool: produce a CSV export link for confirmed expenses in a period (for the
@@ -63,15 +64,8 @@ final class ExportExpensesCsv implements Tool
             'to'       => $to,
             'category' => $category,
         ], static fn ($v): bool => $v !== null && $v !== '');
-        $url = $this->baseUrl() . '/api/receipts-export.php' . ($query !== [] ? '?' . http_build_query($query) : '');
+        $url = AppUrl::base() . '/api/receipts-export.php' . ($query !== [] ? '?' . http_build_query($query) : '');
 
         return ['period' => $label, 'count' => $count, 'download_url' => $url];
-    }
-
-    private function baseUrl(): string
-    {
-        $host = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
-
-        return 'https://' . $host;
     }
 }

@@ -7,6 +7,7 @@ namespace App\Tools;
 use App\Data\Connections;
 use App\Data\Users;
 use App\Mail\Mailer;
+use App\Support\AppUrl;
 
 /**
  * Tool: accept a pending incoming connection request.
@@ -100,7 +101,7 @@ final class AcceptConnectionRequest implements Tool
     private function emailBody(string $accepterName): string
     {
         $safeName = htmlspecialchars($accepterName, ENT_QUOTES, 'UTF-8');
-        $safeUrl  = htmlspecialchars($this->baseUrl(), ENT_QUOTES, 'UTF-8');
+        $safeUrl  = htmlspecialchars(AppUrl::base(), ENT_QUOTES, 'UTF-8');
 
         return '<div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:480px;margin:auto">'
             . '<h2>⚡ Kachow</h2>'
@@ -109,19 +110,5 @@ final class AcceptConnectionRequest implements Tool
             . 'padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700">Open Kachow</a></p>'
             . '<p style="color:#667">You can now ask about the data you each chose to share.</p>'
             . '</div>';
-    }
-
-    private function baseUrl(): string
-    {
-        $configured = $_ENV['APP_BASE_URL'] ?? '';
-        if (is_string($configured) && $configured !== '') {
-            return rtrim($configured, '/');
-        }
-
-        $https  = (($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off');
-        $scheme = $https ? 'https' : 'http';
-        $host   = $_SERVER['HTTP_HOST'] ?? 'localhost:8000';
-
-        return $scheme . '://' . $host;
     }
 }

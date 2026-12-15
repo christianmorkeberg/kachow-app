@@ -6,6 +6,7 @@ namespace App\Tools;
 
 use App\Data\ApiTokens;
 use App\Home\GatewayScript;
+use App\Support\AppUrl;
 
 /** Tool: the link to the script that goes on each Shelly smart plug so it reports its power use. The same script (and token) works on every plug. */
 final class GetPlugScript implements Tool
@@ -34,10 +35,9 @@ final class GetPlugScript implements Tool
     public function execute(array $arguments, int $userId): array
     {
         $token = $this->tokens->ensure($userId, GatewayScript::SCOPE);
-        $host  = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
 
         return [
-            'script_url' => 'https://' . $host . '/api/plug-script.php?t=' . $token,
+            'script_url' => AppUrl::base() . '/api/plug-script.php?t=' . $token,
             'steps'      => 'Open script_url in a browser (it shows the script as plain text) and copy ALL of it. Then, for EACH plug: open its web page on the home network (the plug\'s IP address) → Scripts → create a new script → paste → Save → Start, and switch on "Run on startup". '
                 . 'The same script goes on every plug; each names itself. The first readings show up within a minute or two. Works on Shelly Plus / Gen3 plugs (Plug S etc.), not the older Gen1 plugs.',
             'note'       => 'The link carries this user\'s private token: plugs that run it report into THIS user\'s account, so never give the link to anyone else. '

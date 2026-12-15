@@ -6,6 +6,7 @@ namespace App\Tools;
 
 use App\Data\ApiTokens;
 use App\Home\GatewayScript;
+use App\Support\AppUrl;
 
 /**
  * Tool: the script for the Shelly BLU gateway that tells the server the moment a radiator valve reports (so confirmations and readings arrive by themselves).
@@ -43,12 +44,11 @@ final class GetGatewayScript implements Tool
     {
         $rotate = !empty($arguments['rotate']);
         $token  = $rotate ? $this->tokens->rotate($userId, GatewayScript::SCOPE) : $this->tokens->ensure($userId, GatewayScript::SCOPE);
-        $host   = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
         $ago    = $this->tokens->secondsSinceUse($userId, GatewayScript::SCOPE);
 
         return [
             'rotated'   => $rotate,
-            'script_url' => 'https://' . $host . '/api/gateway-script.php?t=' . $token,
+            'script_url' => AppUrl::base() . '/api/gateway-script.php?t=' . $token,
             'last_call' => $ago === null ? 'never (the script is not installed or has not reported yet)' : $ago . ' seconds ago',
             'steps'     => 'Open script_url in a browser (it shows the script as plain text) and copy ALL of it (select all, copy). Then open the gateway\'s web page on the home network → Scripts → create a new script → '
                 . 'paste → Save → Start (and switch on "Run on startup"); stop any older Kachow or logging script. Within about 10 minutes the server should see the first valve report.',

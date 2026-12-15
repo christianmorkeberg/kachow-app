@@ -7,6 +7,7 @@ namespace App\Tools;
 use App\Data\AgentCommands;
 use App\Data\ApiTokens;
 use App\Home\HomeOwner;
+use App\Support\AppUrl;
 
 /**
  * Tool: the user's private home-agent (Raspberry Pi Pico W) connection details + whether the
@@ -66,7 +67,7 @@ final class GetHomeAgentSetup implements Tool
 
         $rotate = !empty($arguments['rotate']);
         $token  = $rotate ? $this->tokens->rotate($userId, AgentCommands::SCOPE) : $this->tokens->ensure($userId, AgentCommands::SCOPE);
-        $host   = $_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk';
+        $host   = AppUrl::host();
 
         $ago    = $this->tokens->secondsSinceUse($userId, AgentCommands::SCOPE);
         $online = $ago !== null && $ago <= self::ONLINE_WITHIN_SECONDS;

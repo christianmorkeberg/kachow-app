@@ -9,6 +9,7 @@ use App\Data\Users;
 use App\Recruiter\AboutEntries;
 use App\Recruiter\MatchSummary;
 use App\Recruiter\RecruiterLinks;
+use App\Support\AppUrl;
 
 /**
  * Tool (owner/admin only): makes a link to the recruiter chat for ONE application — optionally with the job posting, so the assistant can speak to the role.
@@ -73,7 +74,7 @@ final class CreateRecruiterLink implements Tool
         return [
             'created'        => true,
             'id'             => (int) $link['id'],
-            'url'            => 'https://' . ($_SERVER['HTTP_HOST'] ?? 'assistant.kachow.dk') . '/meet/' . $link['token'],
+            'url'            => AppUrl::base() . '/meet/' . $link['token'],
             'message_cap'    => (int) $link['message_cap'],
             'token_cap'      => (int) $link['token_cap'],
             'expires_at'     => \App\Support\LocalTime::label($link['expires_at']),

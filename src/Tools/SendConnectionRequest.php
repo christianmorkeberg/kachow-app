@@ -7,6 +7,7 @@ namespace App\Tools;
 use App\Data\Connections;
 use App\Data\Users;
 use App\Mail\Mailer;
+use App\Support\AppUrl;
 
 /**
  * Tool: send a connection request to another user by email.
@@ -98,7 +99,7 @@ final class SendConnectionRequest implements Tool
     private function emailBody(string $requesterName): string
     {
         $safeName = htmlspecialchars($requesterName, ENT_QUOTES, 'UTF-8');
-        $safeUrl  = htmlspecialchars($this->baseUrl(), ENT_QUOTES, 'UTF-8');
+        $safeUrl  = htmlspecialchars(AppUrl::base(), ENT_QUOTES, 'UTF-8');
 
         return '<div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:480px;margin:auto">'
             . '<h2>⚡ Kachow</h2>'
@@ -109,19 +110,5 @@ final class SendConnectionRequest implements Tool
             . "<p style=\"color:#667\">Sign in and say &ldquo;accept {$safeName}&rsquo;s request&rdquo; to connect "
             . '(you choose what you share back).</p>'
             . '</div>';
-    }
-
-    private function baseUrl(): string
-    {
-        $configured = $_ENV['APP_BASE_URL'] ?? '';
-        if (is_string($configured) && $configured !== '') {
-            return rtrim($configured, '/');
-        }
-
-        $https  = (($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off');
-        $scheme = $https ? 'https' : 'http';
-        $host   = $_SERVER['HTTP_HOST'] ?? 'localhost:8000';
-
-        return $scheme . '://' . $host;
     }
 }

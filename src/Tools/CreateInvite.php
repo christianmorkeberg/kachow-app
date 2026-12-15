@@ -7,6 +7,7 @@ namespace App\Tools;
 use App\Data\Invites;
 use App\Data\Users;
 use App\Mail\Mailer;
+use App\Support\AppUrl;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -76,7 +77,7 @@ final class CreateInvite implements Tool
 
         $this->invites->create($email, $tokenHash, $userId, $expiresAt->format('Y-m-d H:i:s'));
 
-        $inviteUrl = $this->baseUrl() . '/register.php?token=' . $rawToken;
+        $inviteUrl = AppUrl::base() . '/register.php?token=' . $rawToken;
         $inviterName = trim((string) ($actor['name'] ?? '')) ?: 'An admin';
         $emailSent = $this->mailer->send(
             $email,
@@ -106,23 +107,5 @@ final class CreateInvite implements Tool
             . '<p style="color:#667">Or paste this link into your browser:<br>' . $safeUrl . '</p>'
             . '<p style="color:#889;font-size:13px">This link is valid for ' . self::EXPIRY_DAYS . ' days.</p>'
             . '</div>';
-    }
-
-    /**
-     * Base URL for building the invite link: APP_BASE_URL if set, otherwise
-     * derived from the current request host.
-     */
-    private function baseUrl(): string
-    {
-        $configured = $_ENV['APP_BASE_URL'] ?? '';
-        if (is_string($configured) && $configured !== '') {
-            return rtrim($configured, '/');
-        }
-
-        $https  = (($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off');
-        $scheme = $https ? 'https' : 'http';
-        $host   = $_SERVER['HTTP_HOST'] ?? 'localhost:8000';
-
-        return $scheme . '://' . $host;
     }
 }
