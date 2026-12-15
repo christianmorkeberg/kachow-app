@@ -106,6 +106,13 @@ final class InsertCalendarEvent implements Tool
         if ($summary === '' || $start === '' || $end === '') {
             return ['error' => 'summary, start and end are all required.'];
         }
+        $attendees = null;
+        if (isset($arguments['attendees']) && is_array($arguments['attendees']) && $arguments['attendees'] !== []) {
+            [$attendees, $bad] = Calendar::attendeeEmails($arguments['attendees']);
+            if ($bad !== []) {
+                return ['error' => Calendar::notEmailsError($bad)];
+            }
+        }
 
         $event = $this->calendar->insertEvent(
             $userId,
@@ -117,8 +124,7 @@ final class InsertCalendarEvent implements Tool
             isset($arguments['time_zone']) && $arguments['time_zone'] !== '' ? (string) $arguments['time_zone'] : Calendar::DISPLAY_TZ,
             isset($arguments['calendar_id']) && $arguments['calendar_id'] !== '' ? (string) $arguments['calendar_id'] : 'primary',
             !empty($arguments['all_day']),
-            isset($arguments['attendees']) && is_array($arguments['attendees']) && $arguments['attendees'] !== []
-                ? array_map('strval', $arguments['attendees']) : null,
+            $attendees,
             !empty($arguments['notify']),
         );
 

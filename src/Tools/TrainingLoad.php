@@ -44,7 +44,7 @@ final class TrainingLoad implements Tool
             . 'the load for BOTH, rounded to loadable plates (2.5 kg steps unless round_to says otherwise). '
             . 'Report both results with the max each came from; if one basis is missing, say so. If the user '
             . 'states their max ("my max is 100"), pass my_max. To make the weights FOR A CONNECTED PERSON from THEIR OWN max ("lav også vægt til '
-            . 'Christian", "what should Alex lift at 85%") pass for_person (+ percent or reps) — do NOT use person/person_weight for that, and never use the '
+            . 'Sam", "what should Alex lift at 85%") pass for_person (+ percent or reps) — do NOT use person/person_weight for that, and never use the '
             . 'user\'s own max for someone else. If the exercise isn\'t found, the result lists '
             . 'known_exercises — retry with the right name (the other person may name it differently, e.g. '
             . '"Bænkpres" vs "Bench press"; use person_exercise).';
@@ -86,6 +86,11 @@ final class TrainingLoad implements Tool
         $reps     = isset($arguments['reps']) && $arguments['reps'] !== '' ? (int) $arguments['reps'] : null;
         $person   = trim((string) ($arguments['person'] ?? ''));
         $theirKg  = isset($arguments['person_weight']) && $arguments['person_weight'] !== '' ? (float) $arguments['person_weight'] : null;
+        // `person` without their load means "from THEIR max" — the for_person mode (the most common training_load error was this mix-up).
+        if ($person !== '' && $theirKg === null && $forPerson === '') {
+            $forPerson = $person;
+            $person    = '';
+        }
         $relative = $person !== '' || $theirKg !== null;
 
         if ($forPerson !== '' && $relative) {

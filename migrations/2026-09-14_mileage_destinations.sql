@@ -1,7 +1,7 @@
 -- Mileage: multiple driving destinations (kørsel per workplace/customer).
 --
 -- Until now mileage assumed ONE customer: one round-trip distance, one 60-day
--- counter across all trips, all business driving folded into the P&L. Christian now
+-- counter across all trips, all business driving folded into the P&L. The user now
 -- drives to more than one place (e.g. a consulting customer AND a fixed workplace), and the
 -- tax treatment differs per place:
 --   type='business' → statens takst, the 60-day rule applies PER destination, and the

@@ -12,7 +12,7 @@ namespace App\Support;
  *  - Each certain session wants an "in" at its start and, unless still ongoing, an "out" at its end.
  *  - A session touching a no-data gap (within GAP_MARGIN_S of either end, or overlapping it) is
  *    UNCERTAIN: its arrival or leaving time is unknown, so nothing is written for it (the user is
- *    asked to fill it in instead) — Christian's choice, 2026-10-17.
+ *    asked to fill it in instead) — the owner's choice, 2026-10-17.
  *  - An existing punch that matches a wanted one (same kind and place, within MATCH_S) is kept,
  *    so a re-run changes nothing; anything else it wrote before is removed (a provisional
  *    clock-out that a same-day return has since bridged, a visit that turned out uncertain).

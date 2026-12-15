@@ -12,7 +12,7 @@ $pass = 0; $fail = 0;
 function check(string $l, bool $ok, string $d = ''): void { global $pass, $fail; $ok ? $pass++ : $fail++; echo ($ok ? '  ✓ ' : '  ✗ ') . $l . ($ok || $d === '' ? '' : "  ({$d})") . "\n"; }
 
 echo "1) localise: same instant, local offset\n";
-// Astrid's sauna: Tuesday 17:00-19:00 in Copenhagen, returned by Google for a calendar set to a +08:00 zone as Wednesday 00:00-02:00
+// Alex's sauna: Tuesday 17:00-19:00 in Copenhagen, returned by Google for a calendar set to a +08:00 zone as Wednesday 00:00-02:00
 check('a +08:00 time becomes Tuesday 17:00 +01:00', Calendar::localise('2026-11-11T00:00:00+08:00') === '2026-11-10T17:00:00+01:00', (string) Calendar::localise('2026-11-11T00:00:00+08:00'));
 check('UTC (Z) is shifted too', Calendar::localise('2026-11-10T16:00:00Z') === '2026-11-10T17:00:00+01:00');
 check('summer time gets +02:00', Calendar::localise('2026-07-10T12:00:00Z') === '2026-07-10T14:00:00+02:00');

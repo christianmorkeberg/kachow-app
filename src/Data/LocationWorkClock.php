@@ -15,7 +15,7 @@ use DateTimeZone;
  * working unchanged. Run as positions arrive (api/owntracks.php) and once more the next morning
  * (bin/notify-cron.php) to finalise yesterday.
  *
- * Rules (decided with Christian, 2026-10-17):
+ * Rules (decided with the owner, 2026-10-17):
  *  - Opt-in: nothing happens until the setting is flipped; Shortcut punches are ignored after that.
  *  - Manual wins: a day holding any punch NOT made by location (chat, Shortcut), or where the user
  *    deleted a location punch, is never touched again.

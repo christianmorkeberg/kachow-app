@@ -37,7 +37,14 @@ final class ConnectionAccess
 
         $entry = $connections->resolveByOther($viewerId, $person);
         if ($entry === null) {
-            return ['error' => 'You are not connected with that person.'];
+            // Name the user's connections, so the model can retry with the right one instead of guessing again or calling list_connections first.
+            $names = array_values(array_filter(array_map(
+                static fn (array $e): string => (string) (($e['person']['name'] ?? '') ?: ($e['person']['email'] ?? '')),
+                array_filter($connections->listForUser($viewerId), static fn (array $e): bool => ($e['status'] ?? '') === 'accepted')
+            )));
+
+            return ['error' => 'You are not connected with "' . $person . '". '
+                . ($names === [] ? 'The user has no connections yet.' : 'The user\'s connections: ' . implode(', ', $names) . '.')];
         }
         if ($entry['status'] !== 'accepted') {
             return ['error' => 'Your connection with them is not active yet.'];

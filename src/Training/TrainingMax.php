@@ -14,7 +14,7 @@ use PDO;
 /**
  * A person's TRAINING MAX for an exercise — the number a percentage in a programme is a percentage of. It is what they set themselves (an override), else their best TESTED 1-rep
  * max, else their best ESTIMATED 1RM (Epley) from what they logged, else unknown. Names are matched the way each person logs them (their aliases, then their history), so
- * "Bench press" in a shared programme finds Astrid's "Bænkpres" and Christian's "Bench press".
+ * "Bench press" in a shared programme finds Alex's "Bænkpres" and Sam's "Bench press".
  */
 final class TrainingMax
 {

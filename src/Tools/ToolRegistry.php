@@ -386,6 +386,27 @@ final class ToolRegistry
         return $this->tools[$name] ?? null;
     }
 
+    /**
+     * Up to three real tool names close to one the model made up ("get_get_call_log_or_similar" → get_call_log), so its retry is right the first time.
+     * Score: shared words, then the smaller edit distance.
+     *
+     * @return list<string>
+     */
+    public function similarNames(string $name): array
+    {
+        $words  = array_unique(array_filter(explode('_', strtolower($name))));
+        $scored = [];
+        foreach (array_keys($this->tools) as $tool) {
+            $shared = count(array_intersect($words, explode('_', $tool)));
+            if ($shared >= 2 || ($shared === 1 && count($words) === 1)) {
+                $scored[$tool] = [$shared, -levenshtein(substr(strtolower($name), 0, 255), $tool)];
+            }
+        }
+        uasort($scored, static fn (array $a, array $b): int => $b <=> $a);
+
+        return array_slice(array_keys($scored), 0, 3);
+    }
+
     /** @return array<int, Tool> */
     public function all(): array
     {
@@ -430,7 +451,8 @@ final class ToolRegistry
     {
         $tool = $this->get($name);
         if ($tool === null) {
-            throw new InvalidArgumentException("Unknown tool: {$name}");
+            $near = $this->similarNames($name);
+            throw new InvalidArgumentException("Unknown tool: {$name}." . ($near === [] ? '' : ' Did you mean: ' . implode(', ', $near) . '?'));
         }
 
         // Every call from every entry point passes here, so this is the one place that logs which tool ran, for whom, from where

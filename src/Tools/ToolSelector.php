@@ -464,7 +464,7 @@ final class ToolSelector
             'arbejdskalender', 'brug min kalender', 'kalender til arbejde', 'kalendernavn',
             'personlighed', 'din tone', 'vær neutral', 'mere neutral', 'skru op for',
             'tema', 'udseende', 'farvetema', 'mørk tilstand', 'lyst tema',
-            // (no bare "mørk" — it sits inside "Mørkeberg")
+            // (no bare "mørk" — it sits inside "Mørkholm")
             'lys tilstand', 'gør det mørk', 'gør det lys', 'mørkt udseende', 'lyst udseende', 'følg min telefon', 'følg telefonens',
         ],
         // Home devices through the Pico home agent (Hue lights, later thermostats).

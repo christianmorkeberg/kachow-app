@@ -26,8 +26,8 @@ final class UpdateCalendarEvent implements Tool
             . '3pm", "rename it to…", "it\'s actually at a different place", or a whole-day reschedule. '
             . 'First call get_calendar_events to find the event and its "id" (and "calendar_id" if not on '
             . 'the primary calendar); then pass those here with only the fields that change. To MOVE a '
-            . 'timed event, pass BOTH start and end as RFC3339 timestamps (so the duration moves with it, '
-            . 'not just the start) — passing start alone leaves the old end in place. Leave out any field '
+            . 'timed event, pass the new start as an RFC3339 timestamp (e.g. 2026-03-05T15:00:00) — the '
+            . 'duration is kept; pass end too only when the length changes. Leave out any field '
             . 'that should stay the same. For an all-day event, give start/end as plain dates with end as '
             . 'the LAST day inclusive, same as insert_calendar_event. Do NOT delete-then-recreate an event '
             . 'to move it — this preserves its id and any other field you don\'t touch. attendees REPLACES '
@@ -58,7 +58,7 @@ final class UpdateCalendarEvent implements Tool
                 'start' => [
                     'type'        => 'string',
                     'description' => 'New start — RFC3339 timestamp for a timed event, or a date when '
-                        . 'all_day is true. Give end too so the duration moves with it.',
+                        . 'all_day is true. The duration is kept unless end is given too.',
                 ],
                 'end' => [
                     'type'        => 'string',
@@ -107,13 +107,27 @@ final class UpdateCalendarEvent implements Tool
             return ['error' => 'An event id is required (get it from get_calendar_events).'];
         }
 
+        // Names the model sometimes uses for the same fields.
+        foreach (['title' => 'summary', 'start_time' => 'start', 'end_time' => 'end', 'timezone' => 'time_zone'] as $alias => $field) {
+            if (!isset($arguments[$field]) && isset($arguments[$alias])) {
+                $arguments[$field] = $arguments[$alias];
+            }
+        }
         $str = static fn (string $k): ?string => isset($arguments[$k]) && $arguments[$k] !== '' ? (string) $arguments[$k] : null;
 
         $hasChange = $str('summary') !== null || $str('start') !== null || $str('end') !== null
             || $str('description') !== null || $str('location') !== null || array_key_exists('all_day', $arguments)
             || array_key_exists('attendees', $arguments);
         if (!$hasChange) {
-            return ['error' => 'What should I change on it?'];
+            return ['error' => 'Nothing to change was given. Pass one or more of: summary, start, end, all_day, description, location, attendees '
+                . '(colour and reminders cannot be changed here).'];
+        }
+        $attendees = null;
+        if (isset($arguments['attendees']) && is_array($arguments['attendees'])) {
+            [$attendees, $bad] = Calendar::attendeeEmails($arguments['attendees']);
+            if ($bad !== []) {
+                return ['error' => Calendar::notEmailsError($bad)];
+            }
         }
 
         $calendarId = $str('calendar_id') ?? 'primary';
@@ -129,8 +143,7 @@ final class UpdateCalendarEvent implements Tool
             $str('time_zone'),
             $calendarId,
             array_key_exists('all_day', $arguments) ? (bool) $arguments['all_day'] : null,
-            isset($arguments['attendees']) && is_array($arguments['attendees'])
-                ? array_map('strval', $arguments['attendees']) : null,
+            $attendees,
             !empty($arguments['notify']),
         );
 

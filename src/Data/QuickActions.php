@@ -13,7 +13,7 @@ use PDO;
  * Blends the user's most-repeated past prompts (learned from the messages table,
  * so it self-updates as habits form) with a daily AI-personalised set and a seeded
  * default set (so a fresh user still gets useful buttons). Real repeats lead,
- * since that's the behavior Christian actually wants ("if I often ask for the
+ * since that's the behavior the owner actually wants ("if I often ask for the
  * shopping list, it should appear there"); AI/defaults only fill empty slots.
  *
  * Prompts ending in "…" are templates the UI drops into the input for the user

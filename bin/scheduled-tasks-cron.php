@@ -77,7 +77,7 @@ if (!WebPush::isConfigured()) {
 
 // Prepended to every run's instruction — the one guardrail on top of full tool access:
 // a prompt-level reminder that nobody is here to catch a bad call, not a technical one
-// (Christian explicitly chose full access; this just asks the model to be conservative
+// (The owner explicitly chose full access; this just asks the model to be conservative
 // about what "full access" should actually mean when no one's watching).
 const UNATTENDED_PREAMBLE = "[Scheduled task — this is an unattended run, nobody is "
     . "watching live. Do ONLY what the instruction below specifically asks. If it's a "

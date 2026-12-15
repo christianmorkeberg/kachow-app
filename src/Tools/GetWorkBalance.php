@@ -22,7 +22,7 @@ final class GetWorkBalance implements Tool
     {
         return 'Shows whether the user is ahead or behind their work schedule, PER WORKPLACE that has a schedule (a workplace without one — freelance — is not counted): worked hours there + days off (holiday, sick, public holidays) minus the scheduled hours, from the schedule\'s start date '
             . '(opening balance 0) up to and including today (today\'s hours so far against today\'s FULL target, so a part-way day looks behind until the hours are in) and a per-month breakdown. Use for "am I ahead or behind?", "flex balance", "how many hours do I have in plus/minus", "overtid/afspadsering". '
-            . 'Also returns the schedule and the coming days off. `since` limits the count to a later start; `place` to one workplace. If nothing is configured, offer to set it up with set_work_schedule.';
+            . 'Also returns the schedule and the coming days off — so it is also the tool to READ the work schedule ("what is my schedule?", "hvor mange timer skal jeg arbejde?"). `since` limits the count to a later start; `place` to one workplace. If nothing is configured, offer to set it up with set_work_schedule.';
     }
 
     public function parameters(): array

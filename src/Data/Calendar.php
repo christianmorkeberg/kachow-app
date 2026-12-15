@@ -52,6 +52,63 @@ final class Calendar
         return (bool) preg_match('/(Z|[+-]\d{2}:?\d{2})$/i', trim($dateTime));
     }
 
+    /**
+     * A date-time the model gave, in the shape Google accepts: "2026-12-15 14:00" → "2026-12-15T14:00:00", "+0100" → "+01:00". With $reference (the event's
+     * current start or end, for an update) a bare time keeps the event's day ("14:00") and a bare date keeps its time of day ("2026-12-16" moves a timed event to
+     * that day). Anything it cannot read comes back trimmed, so Google still has the last word. Google's "Invalid start time" was the most common calendar error.
+     */
+    public static function normalizeDateTime(string $value, ?string $reference = null): string
+    {
+        $v   = trim($value);
+        $ref = $reference !== null && strlen($reference) > 10 ? self::localise($reference) : null;
+        if ($ref !== null && preg_match('/^\d{1,2}[:.]\d{2}(:\d{2})?$/', $v) === 1) {
+            $v = substr($ref, 0, 10) . 'T' . str_pad(str_replace('.', ':', $v), 5, '0', STR_PAD_LEFT);
+        } elseif ($ref !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) === 1) {
+            $v .= 'T' . substr($ref, 11, 8);
+        }
+        $v = preg_replace('/^(\d{4}-\d{2}-\d{2})[ t](\d)/', '$1T$2', $v);
+        $v = preg_replace('/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?!:)/', '$1:00', $v);
+        $v = preg_replace('/([+-]\d{2})(\d{2})$/', '$1:$2', $v);
+
+        return $v;
+    }
+
+    /**
+     * Attendees as the model passed them → email addresses. Takes plain emails, "Name <email>", and the {email, response_status} objects an event's own
+     * "attendees" come back as (copying those used to send the string "Array" to Google). Returns [emails, the entries that are no email].
+     *
+     * @param array<int, mixed> $raw
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    public static function attendeeEmails(array $raw): array
+    {
+        $ok = $bad = [];
+        foreach ($raw as $a) {
+            $v = is_array($a) ? (string) ($a['email'] ?? '') : (is_scalar($a) ? (string) $a : '');
+            $v = trim($v);
+            if (preg_match('/<([^<>\s]+@[^<>\s]+)>/', $v, $m) === 1) {
+                $v = $m[1];
+            }
+            if ($v === '') {
+                continue;
+            }
+            if (filter_var($v, FILTER_VALIDATE_EMAIL) === false) {
+                $bad[] = is_array($a) ? json_encode($a, JSON_UNESCAPED_UNICODE) : $v;
+                continue;
+            }
+            $ok[] = $v;
+        }
+
+        return [array_values(array_unique($ok)), $bad];
+    }
+
+    /** @param list<string> $bad */
+    public static function notEmailsError(array $bad): string
+    {
+        return 'Not an email address: ' . implode(', ', array_slice($bad, 0, 5)) . '. Attendees must be email addresses — to keep the people already on the event, '
+            . 'pass the "email" of each of its current "attendees"; for anyone else ask the user for their address.';
+    }
+
     public function __construct(
         private GoogleOAuth $oauth,
     ) {
@@ -348,8 +405,8 @@ final class Calendar
             $fields['start'] = ['date' => $startDate];
             $fields['end']   = ['date' => $endExclusive];
         } else {
-            $fields['start'] = ['dateTime' => $start, 'timeZone' => $timeZone];
-            $fields['end']   = ['dateTime' => $end,   'timeZone' => $timeZone];
+            $fields['start'] = ['dateTime' => self::normalizeDateTime($start), 'timeZone' => $timeZone];
+            $fields['end']   = ['dateTime' => self::normalizeDateTime($end),   'timeZone' => $timeZone];
         }
 
         if ($attendees !== null && $attendees !== []) {
@@ -428,6 +485,14 @@ final class Calendar
                     $patch['start'] = ['date' => $startDate];
                     $patch['end']   = ['date' => $endExclusive];
                 } else {
+                    $curStart = $wasAllDay ? null : $current->getStart()->getDateTime();
+                    $curEnd   = $wasAllDay ? null : $current->getEnd()->getDateTime();
+                    $startVal = self::normalizeDateTime((string) $startVal, $curStart);
+                    $endVal   = self::normalizeDateTime((string) $endVal, $curEnd);
+                    // Only the start moved: keep the duration (the old end would otherwise stay put, or end up before the new start).
+                    if ($start !== null && $end === null && $curStart !== null && $curEnd !== null) {
+                        $endVal = self::shiftedEnd($startVal, $tz, $curStart, $curEnd) ?? $endVal;
+                    }
                     $patch['start'] = ['dateTime' => $startVal, 'timeZone' => $tz];
                     $patch['end']   = ['dateTime' => $endVal, 'timeZone' => $tz];
                 }
@@ -452,6 +517,20 @@ final class Calendar
             }
             throw $e;
         }
+    }
+
+    /** The end that keeps an event's duration when only its start moves (RFC3339 with offset), or null when a time cannot be read. */
+    public static function shiftedEnd(string $newStart, string $tz, string $curStart, string $curEnd): ?string
+    {
+        try {
+            $zone  = new \DateTimeZone($tz);
+            $start = new DateTimeImmutable($newStart, $zone);
+            $secs  = (new DateTimeImmutable($curEnd))->getTimestamp() - (new DateTimeImmutable($curStart))->getTimestamp();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $secs > 0 ? $start->modify('+' . $secs . ' seconds')->format('Y-m-d\TH:i:sP') : null;
     }
 
     /**

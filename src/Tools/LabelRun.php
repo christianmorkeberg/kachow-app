@@ -83,6 +83,17 @@ final class LabelRun implements Tool
                 }
             }
             if ($run === null) {
+                // A time a little BEFORE a run started ("13:30" for a run that started 13:33): the run starting nearest, within 90 minutes.
+                $best = null;
+                foreach ($runs as $r) {
+                    $gap = abs($r['start'] - $t);
+                    if ($gap <= 90 * 60 && ($best === null || $gap < abs($best['start'] - $t))) {
+                        $best = $r;
+                    }
+                }
+                $run = $best;
+            }
+            if ($run === null) {
                 foreach ($runs as $r) {
                     if ($r['start'] <= $t && $t - $r['end'] <= 36 * 3600) {
                         $run = $r;   // the latest run that finished within a day and a half before

@@ -42,8 +42,10 @@ $runs = PlugProfile::runs($plugs->readings(1, 'wash-aaaa', $now - 90 * 86400, $n
 check('three runs seen, one programme', count($runs) === 3 && count(PlugProfile::plugProgrammes($runs, [], [], $now, null)) === 1);
 
 echo "2) the user says the run in the night of 10 Dec was Cotton 30\n";
-$r = $tool->execute(['plug' => 'washer', 'programme' => 'Cotton 30', 'when' => '2026-12-10 03:00'], 1);   // slightly before the start: the nearest earlier... none -> by date? see next
-check('a time before the run starts matches nothing, and lists the recent runs', ($r['labelled'] ?? true) === false && str_contains((string) $r['error'], 'Recent runs'), json_encode($r));
+$r = $tool->execute(['plug' => 'washer', 'programme' => 'Cotton 30', 'when' => '2026-12-10 01:00'], 1);   // 2.5 h before the start, nothing running or just finished
+check('a time far from any run matches nothing, and lists the recent runs', ($r['labelled'] ?? true) === false && str_contains((string) $r['error'], 'Recent runs'), json_encode($r));
+$r = $tool->execute(['plug' => 'washer', 'programme' => 'Cotton 30', 'when' => '2026-12-10 03:00'], 1);   // half an hour before it started
+check('a time a little before a run starts matches that run (the nearest start within 90 min)', ($r['labelled'] ?? false) === true && str_contains($r['run']['started'], '10 Dec 03:30'), json_encode($r));
 $r = $tool->execute(['plug' => 'washer', 'programme' => 'Cotton 30', 'when' => '2026-12-10 04:00'], 1);   // while it was running
 check('a time inside the run matches it', ($r['labelled'] ?? false) === true && str_contains($r['run']['started'], '10 Dec 03:30'), json_encode($r));
 $lab = $plugs->runLabels(1)['wash-aaaa'] ?? [];

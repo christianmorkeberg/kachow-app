@@ -293,7 +293,7 @@ $cases = [
     ['msg' => 'did a recruiter leave a message', 'expect' => 'recruiter'],
     ['msg' => 'what does the recruiter assistant know about me', 'expect' => 'recruiter'],
     ['msg' => 'what time is sunset in Aarhus next Friday', 'expect' => 'compute'],
-    ['msg' => 'share the programme with Astrid, Wednesday and Saturday together', 'expect' => 'workouts'],
+    ['msg' => 'share the programme with Alex, Wednesday and Saturday together', 'expect' => 'workouts'],
     ['msg' => 'beregn gennemsnittet af de her tal', 'expect' => 'compute'],
     ['msg' => 'how many days until 24 December', 'expect' => 'compute'],
     // ---- weather ----
@@ -323,7 +323,7 @@ $cases = [
     ['msg' => 'gør det mørkt', 'expect' => 'settings'],
     ['msg' => 'vil du skifte til lys tilstand', 'expect' => 'settings'],
     ['msg' => 'følg min telefons indstilling', 'expect' => 'settings'],
-    ['msg' => 'send en mail til Mørkeberg', 'absent' => 'settings'],
+    ['msg' => 'send en mail til Mørkholm', 'absent' => 'settings'],
     // personality / tone dial
     ['msg' => 'turn up your personality to full', 'expect' => 'settings'],
     ['msg' => 'keep your tone neutral', 'expect' => 'settings'],

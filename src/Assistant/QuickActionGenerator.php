@@ -9,7 +9,7 @@ use App\Data\QuickActions;
 /**
  * Generates fresh "conversation starter" chips for a user's empty chat screen from
  * their recent messages, using a cheap model. Run daily by cron so the chips stay
- * personal and in the user's own language (Danish for Alex, English for Christian)
+ * personal and in the user's own language (Danish for Alex, English for Sam)
  * instead of a static English seed set. Stores the result via QuickActions.
  */
 final class QuickActionGenerator

@@ -43,7 +43,7 @@ check('the line: uniform, ramp, fixed weight, plain', SetPlan::label(['sets' => 
 check('old-style items keep their old line (no percent, no plan)', ProgramInput::itemLabel(['exercise' => 'Deadlift', 'sets' => 1, 'reps' => 4, 'weight' => 117.0, 'note' => null]) === 'Deadlift 1×4 @ 117 kg');
 check('the new line for percent items', ProgramInput::itemLabel(['exercise' => 'Bench press', 'sets' => 3, 'reps' => 5, 'weight' => null, 'percent' => 75.0, 'set_plan' => null, 'note' => null]) === 'Bench press 3 × 5 · 75%');
 check('who a day is for, as people say it', ProgramAudience::resolve('both', 2, []) === null && ProgramAudience::resolve('only me', 2, []) === 2
-    && ProgramAudience::resolve('Christian', 2, [2 => ['name' => 'Astrid Example'], 1 => ['name' => 'Christian Example']]) === 1 && ProgramAudience::resolve('kun Astrid', 1, [2 => ['name' => 'Astrid Example'], 1 => ['name' => 'Christian Example']]) === 2
+    && ProgramAudience::resolve('Sam', 2, [2 => ['name' => 'Alex Example'], 1 => ['name' => 'Sam Example']]) === 1 && ProgramAudience::resolve('kun Alex', 1, [2 => ['name' => 'Alex Example'], 1 => ['name' => 'Sam Example']]) === 2
     && ProgramAudience::resolve('nobody', 2, []) === false);
 
 // ---- the database
@@ -68,7 +68,7 @@ function db(bool $migrated): PDO
     $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     schema($db, $migrated);
-    $db->exec("INSERT INTO users (id, email, name) VALUES (1, 'c@example.test', 'Christian Example'), (2, 'a@example.test', 'Astrid Example'), (3, 'x@example.test', 'Stranger')");
+    $db->exec("INSERT INTO users (id, email, name) VALUES (1, 'c@example.test', 'Sam Example'), (2, 'a@example.test', 'Alex Example'), (3, 'x@example.test', 'Stranger')");
     $db->exec("INSERT INTO user_connections (id, requester_id, addressee_id, status, requester_scopes, addressee_scopes) VALUES (10, 1, 2, 'accepted', 'workouts', 'workouts')");
 
     return $db;
@@ -82,7 +82,7 @@ $M   = new TrainingMax($W, new ExerciseAliases($db), $db);
 $T   = new TrainSession($P, $M, $W, $C, $U, $db);
 $log = static function (int $uid, string $ex, float $w, int $reps, string $at, ?string $note = null) use ($W): void { $W->logSets($uid, $ex, [['weight' => $w, 'reps' => $reps, 'notes' => $note]], $at); };
 
-// history: Christian bench 110 tested, squat 150 tested; Astrid logs Danish names — bench tested 63, squat only estimated; last time's hip thrust 20 kg with a comment
+// history: Sam bench 110 tested, squat 150 tested; Alex logs Danish names — bench tested 63, squat only estimated; last time's hip thrust 20 kg with a comment
 $log(1, 'Bench press', 110, 1, '2026-10-01 10:00:00');
 $log(1, 'Squat', 150, 1, '2026-10-01 10:05:00');
 $db->exec("INSERT INTO exercise_aliases (user_id, alias_norm, canonical) VALUES (2, 'bench press', 'Bænkpres')");
@@ -96,7 +96,7 @@ $mx = $M->forExercise(1, 'Bench press');
 check('tested 1RM first', $mx['max'] === 110.0 && $mx['basis'] === 'tested');
 $ms = $M->forExercise(2, 'Squat');
 check('no tested max: the estimate (Epley 80 × 5)', $ms['basis'] === 'estimated' && abs($ms['max'] - 93.3) < 0.05, json_encode($ms));
-check('another person\'s name for the same lift: Astrid\'s alias finds her Bænkpres', $M->forExercise(2, 'Bench press')['exercise'] === 'Bænkpres' && $M->forExercise(2, 'Bench press')['max'] === 63.0);
+check('another person\'s name for the same lift: Alex\'s alias finds her Bænkpres', $M->forExercise(2, 'Bench press')['exercise'] === 'Bænkpres' && $M->forExercise(2, 'Bench press')['max'] === 63.0);
 check('nothing logged: unknown, not a guess', $M->forExercise(1, 'Row')['max'] === null && $M->forExercise(1, 'Row')['basis'] === null);
 $M->setOverride(1, 'Bench press', 100.0);
 check('an override beats the tested max, and can be cleared again', $M->forExercise(1, 'Bench press')['max'] === 100.0 && $M->forExercise(1, 'Bench press')['basis'] === 'override' && $M->setOverride(1, 'Bench press', null) && $M->forExercise(1, 'Bench press')['basis'] === 'tested');
@@ -113,38 +113,38 @@ $P->upsertDay(2, $pid, 46, 2026, 1, 'Squat + core', [['exercise' => 'Squat', 'se
 $P->upsertDay(2, $pid, 46, 2026, 6, 'Full body', [['exercise' => 'Bench press', 'sets' => 3, 'reps' => 5, 'percent' => 70]]);
 $stored = $P->days(2, $pid);
 check('percent and per-set plans are stored and read back', $stored[1]['items'][0]['percent'] === 75.0 && count($stored[1]['items'][1]['set_plan']) === 3 && (float) $stored[1]['items'][1]['set_plan'][2]['percent'] === 70.0, json_encode($stored[1]['items'][1]));
-check('before sharing, Christian sees nothing of it', $P->all(1) === [] && $P->dayFor(1, '2026-11-11') === null);
+check('before sharing, Sam sees nothing of it', $P->all(1) === [] && $P->dayFor(1, '2026-11-11') === null);
 
 $share = new ShareTrainingProgram($P, $C);
-$r = $share->execute(['program' => 'Strength block', 'person' => 'Christian', 'shared_weekdays' => ['Wednesday', 'Saturday']], 2);
-check('Astrid shares it: Wednesday and Saturday together, the rest only hers', ($r['shared'] ?? false) === true && $r['only_yours'] === [1, 2, 4, 5, 7] && $r['to_fix'] === [], json_encode($r));
+$r = $share->execute(['program' => 'Strength block', 'person' => 'Sam', 'shared_weekdays' => ['Wednesday', 'Saturday']], 2);
+check('Alex shares it: Wednesday and Saturday together, the rest only hers', ($r['shared'] ?? false) === true && $r['only_yours'] === [1, 2, 4, 5, 7] && $r['to_fix'] === [], json_encode($r));
 $days = array_column($P->days(2, $pid), null, 'weekday');
-check('audiences: Mon only Astrid, Wed and Sat both', $days[1]['audience'] === 2 && $days[3]['audience'] === null && $days[6]['audience'] === null);
-check('Christian now sees the programme and the shared days', count($P->all(1)) === 1 && $P->dayFor(1, '2026-11-11')['title'] === 'Lower + push' && $P->dayFor(1, '2026-11-14')['title'] === 'Full body');
-check('…but Astrid\'s own Monday does not become HIS plan', $P->dayFor(1, '2026-11-09') === null && $P->dayFor(1, '2026-11-09', false)['audience'] === 2 && $P->dayFor(2, '2026-11-09')['title'] === 'Squat + core');
+check('audiences: Mon only Alex, Wed and Sat both', $days[1]['audience'] === 2 && $days[3]['audience'] === null && $days[6]['audience'] === null);
+check('Sam now sees the programme and the shared days', count($P->all(1)) === 1 && $P->dayFor(1, '2026-11-11')['title'] === 'Lower + push' && $P->dayFor(1, '2026-11-14')['title'] === 'Full body');
+check('…but Alex\'s own Monday does not become HIS plan', $P->dayFor(1, '2026-11-09') === null && $P->dayFor(1, '2026-11-09', false)['audience'] === 2 && $P->dayFor(2, '2026-11-09')['title'] === 'Squat + core');
 check('either can edit; only the maker deletes', $P->update(1, $pid, ['name' => 'Strength block 2']) === true && $P->delete(1, $pid) === false && $P->get(2, $pid)['name'] === 'Strength block 2');
 check('a stranger sees nothing', $P->all(3) === []);
 check('someone not connected cannot be shared with', isset($share->execute(['program' => 'Strength', 'person' => 'Stranger'], 2)['error']));
-check('only the maker can change sharing', isset($share->execute(['program' => 'Strength', 'person' => 'Astrid'], 1)['error']));
+check('only the maker can change sharing', isset($share->execute(['program' => 'Strength', 'person' => 'Alex'], 1)['error']));
 
-echo "4) the Train card on a shared day (Astrid's phone)\n";
+echo "4) the Train card on a shared day (Alex's phone)\n";
 $card = $T->card(2, '2026-11-11');
-check('Wednesday: both people, the viewer first', $card['empty'] === false && array_column($card['people'], 'first') === ['Astrid', 'Christian'] && $card['people'][0]['me'] === true && $card['people'][1]['can_log'] === true && $card['title'] === 'Lower + push');
+check('Wednesday: both people, the viewer first', $card['empty'] === false && array_column($card['people'], 'first') === ['Alex', 'Sam'] && $card['people'][0]['me'] === true && $card['people'][1]['can_log'] === true && $card['title'] === 'Lower + push');
 $bench = $card['exercises'][0];
 check('bench 3 × 5 at 75%: each person\'s weight from their OWN max (63 → 47.5, 110 → 82.5)', $bench['label'] === '3 × 5 · 75%' && $bench['lanes'][0]['sets'][0]['weight'] === 47.5 && $bench['lanes'][1]['sets'][0]['weight'] === 82.5 && count($bench['lanes'][0]['sets']) === 3, json_encode($bench['lanes'][0]['sets'][0]));
-check('Astrid\'s lane uses HER name for the lift', $bench['lanes'][0]['exercise'] === 'Bænkpres' && $bench['lanes'][1]['exercise'] === 'Bench press' && $bench['lanes'][1]['basis'] === 'tested' && $bench['lanes'][1]['max'] === 110.0);
+check('Alex\'s lane uses HER name for the lift', $bench['lanes'][0]['exercise'] === 'Bænkpres' && $bench['lanes'][1]['exercise'] === 'Bench press' && $bench['lanes'][1]['basis'] === 'tested' && $bench['lanes'][1]['max'] === 110.0);
 $squat = $card['exercises'][1];
-check('squat ramp 50 / 60 / 70%: a weight per set (Christian 75 / 90 / 105)', $squat['label'] === '3 × 3 · 50 / 60 / 70%' && array_column($squat['lanes'][1]['sets'], 'weight') === [75.0, 90.0, 105.0] && array_column($squat['lanes'][1]['sets'], 'target_pct') === [50.0, 60.0, 70.0], json_encode(array_column($squat['lanes'][1]['sets'], 'weight')));
-check('…and Astrid\'s from her estimated max 93.3 (47.5 / 55 / 65)', array_column($squat['lanes'][0]['sets'], 'weight') === [47.5, 55.0, 65.0], json_encode(array_column($squat['lanes'][0]['sets'], 'weight')));
+check('squat ramp 50 / 60 / 70%: a weight per set (Sam 75 / 90 / 105)', $squat['label'] === '3 × 3 · 50 / 60 / 70%' && array_column($squat['lanes'][1]['sets'], 'weight') === [75.0, 90.0, 105.0] && array_column($squat['lanes'][1]['sets'], 'target_pct') === [50.0, 60.0, 70.0], json_encode(array_column($squat['lanes'][1]['sets'], 'weight')));
+check('…and Alex\'s from her estimated max 93.3 (47.5 / 55 / 65)', array_column($squat['lanes'][0]['sets'], 'weight') === [47.5, 55.0, 65.0], json_encode(array_column($squat['lanes'][0]['sets'], 'weight')));
 $hip = $card['exercises'][2];
 check('no weight planned: starts from last time and says so, with last time\'s comment', $hip['lanes'][0]['sets'][0]['weight'] === 20.0 && $hip['lanes'][0]['sets'][0]['ghost'] === true && $hip['lanes'][0]['last']['note'] === 'left side weaker' && $hip['lanes'][1]['sets'][0]['weight'] === 15.0 && $hip['lanes'][1]['last']['note'] === 'felt easy');
 check('nothing is done yet; the session has not started', $card['progress'] === ['done' => 0, 'total' => 16] && $card['started'] === false);
 
-echo "5) Astrid's own day: only her lane\n";
+echo "5) Alex's own day: only her lane\n";
 $mon = $T->card(2, '2026-11-09');
-check('Monday is Astrid only', count($mon['people']) === 1 && $mon['people'][0]['first'] === 'Astrid');
+check('Monday is Alex only', count($mon['people']) === 1 && $mon['people'][0]['first'] === 'Alex');
 $monC = $T->card(1, '2026-11-09');
-check('Christian opening that day sees only Astrid\'s lane (he may log for her: she shares workouts)', count($monC['people']) === 1 && $monC['people'][0]['first'] === 'Astrid' && $monC['people'][0]['can_log'] === true);
+check('Sam opening that day sees only Alex\'s lane (he may log for her: she shares workouts)', count($monC['people']) === 1 && $monC['people'][0]['first'] === 'Alex' && $monC['people'][0]['can_log'] === true);
 check('a day with nothing planned is empty', $T->card(2, '2026-11-12')['empty'] === true);
 
 echo "6) ticking, for both on one phone\n";
@@ -153,7 +153,7 @@ $r2 = $T->tick(2, '2026-11-11', 1, 'Bench press', 1, 82.5, 5, 75.0, 82.5, null);
 check('both saved; the sets are in each person\'s OWN log under their own name for the lift', $r1['ok'] && $r2['ok'] && (int) $db->query("SELECT COUNT(*) FROM workouts WHERE user_id = 2 AND exercise = 'Bænkpres' AND session_id IS NOT NULL")->fetchColumn() === 1 && (int) $db->query("SELECT COUNT(*) FROM workouts WHERE user_id = 1 AND exercise = 'Bench press' AND session_id IS NOT NULL")->fetchColumn() === 1);
 $row = $db->query("SELECT * FROM workouts WHERE user_id = 1 AND session_id IS NOT NULL")->fetch();
 check('with what was planned next to what was done, and where in the session', (float) $row['planned_percent'] === 75.0 && (float) $row['planned_weight'] === 82.5 && (int) $row['set_no'] === 1 && (float) $row['weight'] === 82.5);
-check('a set logged for the OTHER person is marked as logged by whoever pressed', str_contains((string) $db->query("SELECT notes FROM workouts WHERE user_id = 1 AND session_id IS NOT NULL")->fetchColumn(), 'logged by Astrid Example'));
+check('a set logged for the OTHER person is marked as logged by whoever pressed', str_contains((string) $db->query("SELECT notes FROM workouts WHERE user_id = 1 AND session_id IS NOT NULL")->fetchColumn(), 'logged by Alex Example'));
 $card = $T->card(2, '2026-11-11');
 check('the card shows them done, with the session started', $card['started'] === true && $card['exercises'][0]['lanes'][0]['sets'][0]['done'] === true && $card['exercises'][0]['lanes'][1]['sets'][0]['done'] === true && $card['progress']['done'] === 2);
 $T->tick(2, '2026-11-11', 1, 'Bench press', 2, 80.0, 5, 75.0, 82.5, null);
@@ -179,7 +179,7 @@ $db->exec('CREATE TABLE training_set_overrides (user_id INT, session_date TEXT, 
 $o = $T->override(2, '2026-11-11', [['person_id' => 1, 'exercise' => 'Bench press', 'set_no' => 3, 'weight' => 85.0, 'reps' => 4]]);
 $cellO = $T->card(2, '2026-11-11')['exercises'][0]['lanes'][1]['sets'][2];
 check('saved; the card shows it (85 of the max 100 = 85%, 4 reps), marked changed, still not done', $o['ok'] === true && $cellO['weight'] === 85.0 && $cellO['percent'] === 85.0 && $cellO['reps'] === 4 && $cellO['changed'] === true && $cellO['done'] === false, json_encode($cellO));
-check('Astrid\'s lane and the other sets are untouched', $T->card(2, '2026-11-11')['exercises'][0]['lanes'][0]['sets'][2]['changed'] === false && $T->card(2, '2026-11-11')['exercises'][0]['lanes'][1]['sets'][2]['weight'] === 85.0 && $T->card(2, '2026-11-11')['exercises'][0]['lanes'][1]['sets'][0]['changed'] === false);
+check('Alex\'s lane and the other sets are untouched', $T->card(2, '2026-11-11')['exercises'][0]['lanes'][0]['sets'][2]['changed'] === false && $T->card(2, '2026-11-11')['exercises'][0]['lanes'][1]['sets'][2]['weight'] === 85.0 && $T->card(2, '2026-11-11')['exercises'][0]['lanes'][1]['sets'][0]['changed'] === false);
 $T->override(2, '2026-11-11', [['person_id' => 1, 'exercise' => 'Bench press', 'set_no' => 3, 'weight' => 87.5, 'reps' => null]]);
 check('changing it again replaces it (one row per set)', (int) $db->query('SELECT COUNT(*) FROM training_set_overrides')->fetchColumn() === 1 && $T->card(2, '2026-11-11')['exercises'][0]['lanes'][1]['sets'][2]['weight'] === 87.5);
 $T->tick(2, '2026-11-11', 1, 'Bench press', 3, 87.5, 5, 75.0, 82.5, null);
@@ -190,17 +190,17 @@ check('sending nothing for a set takes the change away again', (int) $db->query(
 check('a day that is not planned / an exercise that is not on the day is refused', $T->override(2, '2026-11-12', [['person_id' => 1, 'exercise' => 'Bench press', 'set_no' => 1, 'weight' => 50.0]])['ok'] === false && $T->override(2, '2026-11-11', [['person_id' => 1, 'exercise' => 'Curls', 'set_no' => 1, 'weight' => 50.0]])['ok'] === false);
 
 echo "8) permission\n";
-$db->exec("UPDATE user_connections SET addressee_scopes = '' WHERE id = 10");   // Astrid (addressee) no longer shares workouts with Christian
+$db->exec("UPDATE user_connections SET addressee_scopes = '' WHERE id = 10");   // Alex (addressee) no longer shares workouts with Sam
 $cardNoShare = $T->card(1, '2026-11-11');
-check('Christian\'s phone: Astrid\'s lane is there but he cannot log for her', $cardNoShare['people'][1]['first'] === 'Astrid' && $cardNoShare['people'][1]['can_log'] === false && $cardNoShare['people'][0]['can_log'] === true);
+check('Sam\'s phone: Alex\'s lane is there but he cannot log for her', $cardNoShare['people'][1]['first'] === 'Alex' && $cardNoShare['people'][1]['can_log'] === false && $cardNoShare['people'][0]['can_log'] === true);
 check('and logging for her is refused, undoing too, and her max cannot be set', $T->tick(1, '2026-11-11', 2, 'Bench press', 3, 47.5, 5, 75.0, 47.5, null)['ok'] === false && $T->untick(1, 2, 1)['ok'] === false && $T->setMax(1, 2, 'Bench press', 70.0)['ok'] === false);
-check('a person not on the day cannot be logged for (Monday is Astrid only)', $T->tick(2, '2026-11-09', 1, 'Squat', 1, 100.0, 5, 70.0, 105.0, null)['ok'] === false);
+check('a person not on the day cannot be logged for (Monday is Alex only)', $T->tick(2, '2026-11-09', 1, 'Squat', 1, 100.0, 5, 70.0, 105.0, null)['ok'] === false);
 check('an exercise that is not on the day is refused', $T->tick(2, '2026-11-11', 2, 'Curl', 1, 10.0, 8, null, null, null)['ok'] === false);
 
 echo "9) stopping sharing\n";
 $db->exec("UPDATE user_connections SET addressee_scopes = 'workouts' WHERE id = 10");
 $stop = $share->execute(['program' => 'Strength', 'stop' => true], 2);
-check('the programme is Astrid\'s alone again, the audiences cleared, Christian\'s logged sets untouched', ($stop['stopped'] ?? false) === true && $P->all(1) === [] && $P->days(2, $pid)[0]['audience'] === null && (int) $db->query('SELECT COUNT(*) FROM workouts WHERE user_id = 1 AND session_id IS NOT NULL')->fetchColumn() === 2);   // the bench set 1 and the set 3 ticked in 7b
+check('the programme is Alex\'s alone again, the audiences cleared, Sam\'s logged sets untouched', ($stop['stopped'] ?? false) === true && $P->all(1) === [] && $P->days(2, $pid)[0]['audience'] === null && (int) $db->query('SELECT COUNT(*) FROM workouts WHERE user_id = 1 AND session_id IS NOT NULL')->fetchColumn() === 2);   // the bench set 1 and the set 3 ticked in 7b
 
 echo "10) the same code before the migration\n";
 $old  = db(false);
