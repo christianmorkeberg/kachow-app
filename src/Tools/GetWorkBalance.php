@@ -76,8 +76,6 @@ final class GetWorkBalance implements Tool
     /** "+3h 12m" / "−0h 40m" */
     public static function signed(int $minutes): string
     {
-        $a = abs($minutes);
-
-        return ($minutes < 0 ? '−' : '+') . intdiv($a, 60) . 'h ' . str_pad((string) ($a % 60), 2, '0', STR_PAD_LEFT) . 'm';
+        return WorkSchedule::signed($minutes);
     }
 }

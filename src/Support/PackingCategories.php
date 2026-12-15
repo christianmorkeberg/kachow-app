@@ -68,26 +68,7 @@ final class PackingCategories
     /** The category key for one item ('other' when nothing matches). */
     public static function categorize(string $item): string
     {
-        $text = ' ' . mb_strtolower(trim($item)) . ' ';
-        $best = 'other';
-        $bestLen = 0;
-        foreach (self::KEYWORDS as $cat => $words) {
-            foreach ($words as $w) {
-                $len = mb_strlen($w);
-                if ($len <= $bestLen) {
-                    continue;
-                }
-                $hit = $len <= 3
-                    ? preg_match('/(?<![\p{L}])' . preg_quote($w, '/') . '(?![\p{L}])/u', $text) === 1
-                    : str_contains($text, $w);
-                if ($hit) {
-                    $best    = $cat;
-                    $bestLen = $len;
-                }
-            }
-        }
-
-        return $best;
+        return TextMatch::bestKeyword(self::KEYWORDS, $item);
     }
 
     /** Position of a category in packing order (for sorting groups). */

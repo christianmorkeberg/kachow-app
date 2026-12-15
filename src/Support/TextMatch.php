@@ -40,4 +40,34 @@ final class TextMatch
 
         return $pct >= $threshold;
     }
+
+    /**
+     * The category whose keyword is the LONGEST one found in $text (so "peanut butter" beats "butter"), or $fallback.
+     * Keywords of up to 3 letters must stand alone as a word ("æg" is not in "æggeblommer"…, "is" not in "ris").
+     *
+     * @param array<string, list<string>> $keywords category => lower-case keywords
+     */
+    public static function bestKeyword(array $keywords, string $text, string $fallback = 'other'): string
+    {
+        $text = ' ' . mb_strtolower(trim($text)) . ' ';
+        $best = $fallback;
+        $bestLen = 0;
+        foreach ($keywords as $cat => $words) {
+            foreach ($words as $w) {
+                $len = mb_strlen($w);
+                if ($len <= $bestLen) {
+                    continue;
+                }
+                $hit = $len <= 3
+                    ? preg_match('/(?<![\p{L}])' . preg_quote($w, '/') . '(?![\p{L}])/u', $text) === 1
+                    : str_contains($text, $w);
+                if ($hit) {
+                    $best    = $cat;
+                    $bestLen = $len;
+                }
+            }
+        }
+
+        return $best;
+    }
 }
