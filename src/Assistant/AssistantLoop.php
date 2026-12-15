@@ -559,6 +559,8 @@ final class AssistantLoop
                 . 'Once you have read web content in a turn, only read tools work for the rest of that turn — to act on '
                 . 'what you found (email, devices, calendar, lists…), tell the user and let them ask.';
         }
+        // The clock, last: it changes every minute, so everything before it stays a prefix Gemini can serve from its cache.
+        $system .= "\n\n" . self::nowLine();
 
         // Performance instrumentation for this turn.
         $reqKb       = (int) round((strlen($system) + strlen((string) json_encode($declarations))
@@ -1099,7 +1101,7 @@ final class AssistantLoop
 
     /**
      * Builds the system instruction for a turn: the core rules, the user's standing instructions, routines and known facts, the rules for the areas this message is
-     * about, the per-turn context (photo, location, the open card, ids from earlier turns) — and the current time last.
+     * about, the per-turn context (photo, location, the open card, ids from earlier turns). handle() adds the current time after it, last.
      */
     /**
      * @param array{lat: float, lon: float}|null $location
@@ -1222,8 +1224,8 @@ final class AssistantLoop
             $system .= "\n\n" . $toolMemory;
         }
 
-        // The clock, last (see the top): it changes every minute.
-        return $system . "\n\n" . self::nowLine();
+        // The clock is NOT added here: handle() adds it after the per-turn web/run blocks, so it is the very last line (see the top).
+        return $system;
     }
 
     /**

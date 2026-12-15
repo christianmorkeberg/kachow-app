@@ -55,7 +55,7 @@ check('…and reports what the programme now covers', $r['programme_now'] === ['
 $r2 = $add->execute(['program' => 'Autumn', 'days' => [['week' => 43, 'year' => 2026, 'weekday' => 3, 'title' => 'Pull v2', 'exercises' => [['exercise' => 'Dødløft', 'sets' => 1, 'reps' => 5, 'weight' => 120]]]]], 1);
 check('sending a day again replaces it', $r2['days_replaced'] === 1 && $P->days(1, 1, 43)[1]['items'][0]['weight'] === 120.0 && $P->days(1, 1, 43)[1]['title'] === 'Pull v2');
 $yr = $add->execute(['program' => 'Autumn', 'days' => [['week' => 46, 'weekday' => 2, 'exercises' => [['exercise' => 'Curl']]]]], 1);
-check('without a year a calendar week is pinned to the right one', $yr['days_saved'] === 1 && $P->days(1, 1, 46)[0]['year'] === 2026);
+check('without a year a calendar week is pinned to the right one (ProgramInput::inferYear: this year, or next once it is over a month behind)', $yr['days_saved'] === 1 && $P->days(1, 1, 46)[0]['year'] === \App\Support\ProgramInput::inferYear(46));
 check('an unknown programme or an empty call is an error', isset($add->execute(['program' => 'nope', 'days' => $days], 1)['error']) && isset($add->execute(['program' => 'Autumn', 'days' => []], 1)['error']));
 check('days over the limit are refused, not half-saved', isset($add->execute(['program' => 'Autumn', 'days' => array_fill(0, 61, $days[0])], 1)['error']));
 check('another user cannot add to it', isset($add->execute(['program' => 'Autumn', 'days' => $days], 2)['error']));
