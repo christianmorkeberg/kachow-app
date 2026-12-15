@@ -81,9 +81,7 @@ final class SetThermostat implements Tool
                 'set' => 'sent', 'thermostat' => $t['name'], 'target_c' => $target,
                 'will_notify' => $watching,
                 'note' => $quiet . ($watching
-                    ? 'The command is queued for the valve, which has not confirmed yet — it sleeps between reports and applies it within a few minutes. The user gets a notification '
-                        . 'automatically as soon as the valves have confirmed (or if one does not). Say in one short line that it is sent and that you will let them know when it is done — '
-                        . 'do not offer to check later.'
+                    ? 'The command is queued for the valve, which has not confirmed yet — it sleeps between reports and applies it within a few minutes. ' . self::followUp($userId)
                     : 'The command is queued for the valve, which has not confirmed yet — it sleeps between reports and applies it within a minute or two. '
                         . 'Say it is sent (not that it failed) and offer to check with get_thermostats in a few minutes.'),
             ];
@@ -101,8 +99,7 @@ final class SetThermostat implements Tool
                     return [
                         'set' => 'sent', 'thermostat' => $t['name'], 'target_c' => $target, 'will_notify' => $watching,
                         'note' => $quiet . ($watching
-                            ? 'The command is sent to the valve, but the valve has not confirmed yet — it sleeps between reports and applies it within a minute or two. The user gets a notification '
-                                . 'automatically as soon as the valves have confirmed (or if one does not). Say in one short line that it is sent and that you will let them know when it is done — do not offer to check later.'
+                            ? 'The command is sent to the valve, but the valve has not confirmed yet — it sleeps between reports and applies it within a minute or two. ' . self::followUp($userId)
                             : 'The command is sent to the valve, but the valve has not confirmed yet — it sleeps between reports and applies it within a minute or two. '
                                 . 'Say it is sent (not that it failed) and offer to check with get_thermostats in a few minutes.'),
                     ];
@@ -136,7 +133,7 @@ final class SetThermostat implements Tool
         $hook    = $service->hookActive($userId);
         $alive   = $hook || AfterReply::enabled() || $service->watcherAlive($userId);
         $ctx = AfterReply::context();
-        (new PendingSets($this->state))->add($userId, ['id' => $id, 'name' => $name, 'target' => $target], isset($ctx['conversation_id']) ? (int) $ctx['conversation_id'] : null, (bool) ($ctx['danish'] ?? false), null, \App\Support\CallOrigin::isVoice());
+        (new PendingSets($this->state))->add($userId, ['id' => $id, 'name' => $name, 'target' => $target], isset($ctx['conversation_id']) ? (int) $ctx['conversation_id'] : null, (bool) ($ctx['danish'] ?? false), null, \App\Support\CallOrigin::isVoice(), self::confirmationOff($userId));
         if (AfterReply::enabled()) {
             $home  = $this->home;
             $set   = $this->settings;
@@ -156,6 +153,26 @@ final class SetThermostat implements Tool
         }
 
         return $alive;
+    }
+
+    /** What the model tells the user about the follow-up: a note when the valves have confirmed, or — with that note switched off — only a message if one does not. */
+    private static function followUp(int $userId): string
+    {
+        return self::confirmationOff($userId)
+            ? 'The user has switched the "radiators have confirmed" note off: they hear from Kachow only if a valve does NOT confirm. Say in one short line that it is sent and that you will only '
+                . 'let them know if it fails — do not offer to check later.'
+            : 'The user gets a notification automatically as soon as the valves have confirmed (or if one does not). Say in one short line that it is sent and that you will let them know '
+                . 'when it is done — do not offer to check later.';
+    }
+
+    /** The person switched the "radiators have confirmed" note off. False when it cannot be read (no database): the default is to tell them. */
+    private static function confirmationOff(int $userId): bool
+    {
+        try {
+            return !(new \App\Data\NotificationPrefs())->isEnabled($userId, \App\Notify\NotificationTypes::THERMOSTAT_CONFIRMED);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private static function timedOut(string $error): bool

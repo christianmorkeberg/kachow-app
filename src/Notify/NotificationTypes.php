@@ -32,9 +32,17 @@ final class NotificationTypes
     public const FOLLOW_UP = 'follow_up';
     public const RECRUITER = 'recruiter';
     public const PLUG_DONE = 'plug_done';
+    public const THERMOSTAT_CONFIRMED = 'thermostat_confirmed';
 
     /** @var array<string, array{label:string, description:string, default:bool, admin?:bool, banner?:bool}> */
     private const CATALOGUE = [
+        // The "radiators are now set to 16°" message once the valves have confirmed (App\Home\ThermostatConfirm::announce). Off = a fully confirmed batch is not announced
+        // (no push, no message in the chat); a valve that did NOT confirm is always announced (as a follow-up, which has its own switch).
+        self::THERMOSTAT_CONFIRMED => [
+            'label'       => 'Radiators have confirmed',
+            'description' => 'The note that the radiators have taken their new temperature. Off: you only hear from Kachow if a radiator does not confirm.',
+            'default'     => true,
+        ],
         // Sent by bin/plug-done-cron.php when a run of an appliance on a smart plug has finished and the person asked to be told for that plug (notify_when_done). Each person opts in per plug.
         self::PLUG_DONE => [
             'label'       => 'Appliance is done',

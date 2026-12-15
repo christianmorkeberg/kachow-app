@@ -244,5 +244,38 @@ foreach ([200, 201] as $id) { $pending->add(1, ['id' => $id, 'name' => $id === 2
 watcher($pending, [200 => $t0 + 15, 201 => $t0 + 30], $log, $clock)->run();
 check('the same by chat/text still announces the success', count($log) === 1, json_encode($log));
 
+echo "quiet) \"Radiators have confirmed\" switched off: a success is silent, a failure is still announced\n";
+$db->exec('DELETE FROM home_state'); $log = []; $clock = 1000; $t0 = $clock;
+foreach ([200, 201] as $id) { $pending->add(1, ['id' => $id, 'name' => $id === 200 ? 'Stue' : 'Badeværelse', 'target' => 16.0], 9, true, $clock, false, true); }
+watcher($pending, [200 => $t0 + 15, 201 => $t0 + 30], $log, $clock)->run();
+check('all confirmed, note switched off: no message and no push', $log === [], json_encode($log));
+check('…and the batch is settled (nothing left pending)', $pending->get(1) === null);
+$db->exec('DELETE FROM home_state'); $log = []; $clock = 1000; $t0 = $clock;
+foreach ([200, 201] as $id) { $pending->add(1, ['id' => $id, 'name' => $id === 200 ? 'Stue' : 'Badeværelse', 'target' => 16.0], 9, true, $clock, false, true); }
+watcher($pending, [200 => $t0 + 15, 201 => -1], $log, $clock)->run();
+check('a valve that never confirms: still announced, naming it', count($log) === 1 && str_contains($log[0][0], 'Badeværelse') && str_contains($log[0][0], 'ikke bekræftet'), json_encode($log));
+check('the notification type exists, is on by default and is not admin-only', \App\Notify\NotificationTypes::exists('thermostat_confirmed') && \App\Notify\NotificationTypes::defaultEnabled('thermostat_confirmed') && !\App\Notify\NotificationTypes::isAdminOnly('thermostat_confirmed'));
+
+echo "set_notification) the chat tool\n";
+$ndb = new class('sqlite::memory:') extends PDO {
+    #[\ReturnTypeWillChange]
+    public function prepare(string $q, array $o = []) { return parent::prepare(str_replace('ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)', 'ON CONFLICT(user_id, type_key) DO UPDATE SET enabled = excluded.enabled', $q), $o); }
+};
+$ndb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$ndb->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$ndb->exec('CREATE TABLE notification_prefs (user_id INT, type_key TEXT, enabled INT, banner INT DEFAULT 0, PRIMARY KEY (user_id, type_key))');
+$ndb->exec('CREATE UNIQUE INDEX IF NOT EXISTS u ON notification_prefs (user_id, type_key)');
+$np   = new \App\Data\NotificationPrefs($ndb);
+$tool = new \App\Tools\SetNotification($np);
+$off  = $tool->execute(['type' => 'thermostat_confirmed', 'on' => false], 1);
+check('"off" is saved and the note says a failure is still reported', ($off['saved'] ?? false) === true && $off['on'] === false && str_contains($off['note'], 'still reported'), json_encode($off));
+check('the preference is now off', $np->isEnabled(1, 'thermostat_confirmed') === false && $np->isEnabled(2, 'thermostat_confirmed') === true);
+$on = $tool->execute(['type' => 'Radiators have confirmed', 'on' => true], 1);
+check('found by its label, switched back on', ($on['saved'] ?? false) === true && $np->isEnabled(1, 'thermostat_confirmed') === true, json_encode($on));
+check('a part of the label is enough', ($tool->execute(['type' => 'weekly', 'on' => false], 1)['type'] ?? '') === 'weekly_summary');
+check('an unknown kind is refused with the list', ($tool->execute(['type' => 'bogus', 'on' => false], 1)['saved'] ?? true) === false);
+check('developer-only types are not reachable', ($tool->execute(['type' => 'feedback_report', 'on' => false], 1)['saved'] ?? true) === false);
+check('on is required', ($tool->execute(['type' => 'thermostat_confirmed'], 1)['saved'] ?? true) === false);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

@@ -197,6 +197,7 @@ final class ToolRegistry
         $registry->register(new NamePlug($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new SetPlug($plugPower, \App\Tools\SetPlug::WAIT_SECONDS, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new SetNotificationBanner(new \App\Data\NotificationPrefs()));
+        $registry->register(new SetNotification(new \App\Data\NotificationPrefs()));
         $registry->register(new NameProgramme($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new LabelRun($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new NotifyWhenDone($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
