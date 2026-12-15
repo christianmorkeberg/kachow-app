@@ -28,40 +28,18 @@ require __DIR__ . '/../config.php';
 
 use App\Assistant\AssistantLoop;
 use App\Assistant\GeminiClient;
-use App\Auth\GoogleOAuth;
-use App\Data\ApiTokens;
-use App\Data\BookkeepingAudit;
-use App\Data\Calendar;
-use App\Data\Connections;
 use App\Data\Conversations;
-use App\Data\CycleTracker;
-use App\Data\DevIdeas;
-use App\Data\Income;
-use App\Data\Invites;
 use App\Data\Memories;
-use App\Data\OwnerDraws;
-use App\Data\Receipts;
 use App\Data\LocationPoints;
 use App\Data\Places;
 use App\Data\Routines;
 use App\Data\ScheduledTasks;
-use App\Data\ShoppingLists;
 use App\Data\UserInstructions;
 use App\Data\Users;
 use App\Data\UserSettings;
-use App\Data\Vinyls;
-use App\Data\Wishlist;
-use App\Data\WorkEvents;
-use App\Data\WorkLog;
-use App\Data\WorkoutPlans;
-use App\Data\Workouts;
-use App\Email\EmailService;
-use App\Mail\NativeMailer;
-use App\Music\Discogs;
 use App\Notify\NotificationTypes;
 use App\Notify\Notifier;
 use App\Notify\WebPush;
-use App\Receipts\ReceiptStorage;
 use App\Data\SystemTasks;
 use App\Support\Household;
 use App\Support\HomeNow;
@@ -72,8 +50,7 @@ use App\Support\SystemTaskDispatcher;
 use App\Support\SystemTaskRunner;
 use App\Support\ToolMemory;
 use App\Tools\NotifyMe;
-use App\Tools\ToolRegistry;
-use App\Weather\Dmi;
+use App\Tools\RegistryFactory;
 
 // The built-in cron jobs the dispatcher owns (see App\Data\SystemTasks) run when this script ends — after the
 // user's tasks, so a long job never delays them, and also when it exits early below (no push configured).
@@ -144,39 +121,10 @@ $utc       = new DateTimeZone('UTC');
 
 try {
     $users        = new Users();
-    $oauth        = GoogleOAuth::fromEnv($users);
     $instructions = new UserInstructions();
     $memories     = new Memories();
-    $workouts     = new Workouts();
     $conversations = new Conversations();
-    $registry     = ToolRegistry::createStandard(
-        $workouts,
-        new Wishlist(),
-        new Calendar($oauth),
-        $instructions,
-        $users,
-        new Invites(),
-        NativeMailer::fromEnv(),
-        new Connections(),
-        new Vinyls(),
-        $memories,
-        new ShoppingLists(),
-        Dmi::fromEnv(),
-        new WorkoutPlans(null, $workouts),
-        new WorkEvents(),
-        new WorkLog(),
-        new ApiTokens(),
-        new DevIdeas(),
-        new Receipts(),
-        new ReceiptStorage(),
-        EmailService::fromEnv(),
-        new CycleTracker(),
-        new UserSettings(),
-        new Income(),
-        new OwnerDraws(),
-        new BookkeepingAudit(),
-        Discogs::fromEnv()
-    );
+    $registry     = RegistryFactory::standard($users, $memories, $instructions);
     $gemini = GeminiClient::fromEnv(null, 'scheduled');
     $loop   = new AssistantLoop(
         $gemini,

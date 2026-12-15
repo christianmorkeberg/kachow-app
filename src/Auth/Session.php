@@ -38,6 +38,23 @@ final class Session
     }
 
     /**
+     * What every endpoint runs first: boot(), then — when there is no live session — the remember-me cookie.
+     * Returns the signed-in user's id, or null.
+     */
+    public function resume(): ?int
+    {
+        $this->boot();
+        if (!$this->isLoggedIn()) {
+            $rememberedId = (new RememberMe(new \App\Data\RememberTokens()))->loginFromCookie();
+            if ($rememberedId !== null) {
+                $this->establish($rememberedId);
+            }
+        }
+
+        return $this->userId();
+    }
+
+    /**
      * Options for session_start. A long lifetime for BOTH the cookie (otherwise it ends with the browser session) and the
      * server-side data (otherwise PHP's default ~24 minutes of idle time throws the session away). The data lives in an own
      * folder next to the app — the host's shared session folder is cleaned on the host's schedule, whatever we ask for here —

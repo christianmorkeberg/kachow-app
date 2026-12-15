@@ -33,8 +33,7 @@ use App\Receipts\ReceiptStorage;
 use App\Weather\Dmi;
 
 /**
- * The same tool/dependency graph api/chat.php and the scheduled-tasks cron build, in one place for the
- * voice endpoints (which run single tools outside a chat turn). chat.php and the cron keep their own copies.
+ * The standard tool/dependency graph, in one place: chat, photo, the voice endpoints and the scheduled-tasks cron all build it here.
  */
 final class RegistryFactory
 {
