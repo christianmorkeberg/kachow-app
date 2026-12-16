@@ -133,5 +133,13 @@ check('no buttons / plain info mood adds neither', !str_contains(\App\Tools\Noti
 $h->add(1, 'scheduled_task', 'Missing workplace', 'x', $u);
 check('opening the conversation also reads its sheet-link notification', $h->markReadByUrl(1, '/?conv=512') === 1);
 
+echo "\n== a tap on the push marks its entry read ==\n";
+$h->add(1, 'work_clock_gap', 'Old', 'older one', '/');
+$h->add(1, 'work_clock_gap', 'New', 'newer one', '/');
+$unreadGap = static fn (): array => array_values(array_filter($h->list(1, 100), static fn (array $r): bool => $r['type'] === 'work_clock_gap' && !$r['read']));
+check('plain link: only the newest of the type is read', $h->markNewestOfType(1, 'work_clock_gap') === 1 && count($unreadGap()) === 1 && $unreadGap()[0]['title'] === 'Old');
+check('nothing unread of that type → nothing changes', $h->markNewestOfType(1, 'no_such_type') === 0);
+check('another user cannot read it', $h->markNewestOfType(2, 'work_clock_gap') === 0 && count($unreadGap()) === 1);
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

@@ -104,6 +104,16 @@ final class NotificationHistory
         return $stmt->rowCount();
     }
 
+    /** The newest unread entry of a type — for a tap on a push whose link is the plain app ('/'), which names no more than its type. */
+    public function markNewestOfType(int $userId, string $type): int
+    {
+        $stmt = $this->db->prepare('SELECT MAX(id) FROM notification_history WHERE user_id = :u AND type = :t AND read_at IS NULL');
+        $stmt->execute([':u' => $userId, ':t' => mb_substr($type, 0, 32)]);
+        $id = (int) $stmt->fetchColumn();
+
+        return $id > 0 && $this->markRead($userId, $id) ? 1 : 0;
+    }
+
     /** Removes this user's entries past the retention window. Returns rows removed. */
     public function purgeOld(int $userId): int
     {
