@@ -10,8 +10,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Tool: change the start and/or end of an EXISTING work session ("I stopped 30 minutes after I left", "I actually started at 08:15") in one step — instead of
- * deleting the session and recording it again. The old times are kept in the change log, so restore_change can put them back.
+ * Tool: change the start, the end and/or the workplace of an EXISTING work session ("I stopped 30 minutes after I left", "I actually started at 08:15", "that was
+ * DTU") in one step — instead of deleting the session and recording it again. The old times are kept in the change log, so restore_change can put them back.
  */
 final class UpdateWorkSession implements Tool
 {
@@ -26,10 +26,10 @@ final class UpdateWorkSession implements Tool
 
     public function description(): string
     {
-        return 'Changes the start and/or end time of an existing work session — "I stopped 30 minutes later", "I started at 08:15, not 07:56", "ret udstemplingen til 14:48". Pass `event_id` '
-            . '(a session\'s in_id or out_id from get_work_hours) and `start` and/or `end` as local times: "HH:MM" (on the session\'s own day) or "YYYY-MM-DD HH:MM". '
-            . 'An ongoing session (no clock-out yet) can be given an `end` to close it. Use this INSTEAD of delete_work_event + log_work_event for a correction. '
-            . 'The previous times are logged and can be restored with restore_change.';
+        return 'Changes the start time, the end time and/or the workplace of an existing work session — "I stopped 30 minutes later", "I started at 08:15, not 07:56", "ret udstemplingen til 14:48", '
+            . '"that was DTU", "det var på kontoret". Pass `event_id` (a session\'s in_id or out_id from get_work_hours) and any of `start`, `end` (local times: "HH:MM" on the session\'s own day, or '
+            . '"YYYY-MM-DD HH:MM") and `place` (the workplace; "" removes it). An ongoing session (no clock-out yet) can be given an `end` to close it. '
+            . 'Use this INSTEAD of delete_work_event + log_work_event for ANY correction, including setting a missing workplace. The previous values are logged and can be restored with restore_change.';
     }
 
     public function parameters(): array
@@ -40,6 +40,7 @@ final class UpdateWorkSession implements Tool
                 'event_id' => ['type' => 'integer', 'description' => 'The session\'s in_id or out_id (from get_work_hours).'],
                 'start'    => ['type' => 'string', 'description' => 'New start, local "HH:MM" or "YYYY-MM-DD HH:MM".'],
                 'end'      => ['type' => 'string', 'description' => 'New end, local "HH:MM" or "YYYY-MM-DD HH:MM".'],
+                'place'    => ['type' => 'string', 'description' => 'The workplace to put on the session (both punches); empty string removes it.'],
             ],
             'required' => ['event_id'],
         ];
@@ -54,8 +55,10 @@ final class UpdateWorkSession implements Tool
         }
         $startArg = trim((string) ($arguments['start'] ?? ''));
         $endArg   = trim((string) ($arguments['end'] ?? ''));
-        if ($startArg === '' && $endArg === '') {
-            return ['updated' => false, 'error' => 'Give a new start and/or end time.'];
+        $setPlace = array_key_exists('place', $arguments) && $arguments['place'] !== null;
+        $placeArg = $setPlace ? mb_substr(trim((string) $arguments['place']), 0, 64) : '';
+        if ($startArg === '' && $endArg === '' && !$setPlace) {
+            return ['updated' => false, 'error' => 'Give a new start time, end time and/or workplace.'];
         }
         $tz     = new DateTimeZone(WorkEvents::LOCAL_TZ);
         $inRow  = $this->events->rawRow($userId, (int) $s['in_id']);
@@ -75,6 +78,8 @@ final class UpdateWorkSession implements Tool
             return ['updated' => false, 'error' => 'The end must be after the start.'];
         }
 
+        $placeBefore = $inRow['location'] ?? null;
+        $placeNow    = $setPlace ? ($placeArg !== '' ? $placeArg : null) : $placeBefore;
         $utc = static fn (DateTimeImmutable $d): string => $d->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
         $addedOut = null;
         if ($startArg !== '') {
@@ -89,11 +94,16 @@ final class UpdateWorkSession implements Tool
             }
         }
 
+        if ($setPlace && $placeNow !== $placeBefore) {
+            // Both punches change in place (a clock-out added just above is part of the session by now); nothing is deleted.
+            $this->events->setSessionPlace($userId, (int) $s['in_id'], null, $placeNow);
+        }
         $now   = $this->events->sessionOf($userId, (int) $s['in_id']);
-        $place = $inRow['location'] ?? 'work';
+        $place = $placeNow ?? 'work';
         $logId = $this->log?->record(
             $userId, 'work_session', (int) $s['in_id'], 'update',
-            $place . ' ' . $inLocal->format('j M') . ': ' . $inLocal->format('H:i') . '–' . ($outLocal?->format('H:i') ?? '…') . ' → ' . $newIn->format('H:i') . '–' . ($newOut?->format('H:i') ?? '…'),
+            ($placeBefore ?? 'work') . ' ' . $inLocal->format('j M') . ': ' . $inLocal->format('H:i') . '–' . ($outLocal?->format('H:i') ?? '…') . ' → '
+                . ($placeNow !== $placeBefore ? ($placeNow ?? '—') . ' ' : '') . $newIn->format('H:i') . '–' . ($newOut?->format('H:i') ?? '…'),
             array_values(array_filter([$inRow, $outRow])),
             ['added_out_id' => $addedOut],
             $this->name()
@@ -102,8 +112,8 @@ final class UpdateWorkSession implements Tool
 
         return [
             'updated'   => true,
-            'was'       => ['start' => $inLocal->format('H:i'), 'end' => $outLocal?->format('H:i')],
-            'now'       => $now !== null ? ['start' => $now['in'], 'end' => $now['out'], 'minutes' => $now['minutes']] : null,
+            'was'       => ['start' => $inLocal->format('H:i'), 'end' => $outLocal?->format('H:i'), 'place' => $placeBefore],
+            'now'       => $now !== null ? ['start' => $now['in'], 'end' => $now['out'], 'minutes' => $now['minutes'], 'place' => $placeNow] : null,
             'day_total' => $summary['total_label'],
             'change_id' => $logId,
             '_render'   => $summary['card'],

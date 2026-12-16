@@ -84,6 +84,25 @@ check('the end was added', $r['updated'] === true && $r['now']['end'] === '15:00
 $res->execute(['id' => $r['change_id']], 1);
 check('restore leaves it ongoing again', (int) $db->query("SELECT COUNT(*) FROM work_events WHERE location = 'DTU'")->fetchColumn() === 1);
 
+echo "5b) setting a missing workplace changes the session in place (no delete + re-add), and can be undone\n";
+$ins->execute(['in',  '2026-11-19 07:00:00', null, 'manual']);
+$ins->execute(['out', '2026-11-19 14:00:00', null, 'manual']);
+$noPlaceId = (int) $db->query("SELECT id FROM work_events WHERE occurred_at = '2026-11-19 07:00:00'")->fetchColumn();
+$idsBefore = $db->query("SELECT GROUP_CONCAT(id) FROM work_events WHERE occurred_at LIKE '2026-11-19%'")->fetchColumn();
+$r = $upd->execute(['event_id' => $noPlaceId, 'place' => 'Lab'], 1);
+check('updated with only a place', $r['updated'] === true && $r['now']['place'] === 'Lab' && $r['was']['place'] === null, json_encode($r));
+check('both punches carry it, same ids', $db->query("SELECT COUNT(*) FROM work_events WHERE location = 'Lab' AND occurred_at LIKE '2026-11-19%'")->fetchColumn() == 2
+    && $db->query("SELECT GROUP_CONCAT(id) FROM work_events WHERE occurred_at LIKE '2026-11-19%'")->fetchColumn() === $idsBefore);
+check('times untouched', $events->sessionOf(1, $noPlaceId)['in'] === '08:00' && $events->sessionOf(1, $noPlaceId)['out'] === '15:00');
+$res->execute(['id' => $r['change_id']], 1);
+check('restore removes the workplace again', $db->query("SELECT COUNT(*) FROM work_events WHERE location IS NULL AND occurred_at LIKE '2026-11-19%'")->fetchColumn() == 2);
+$r = $upd->execute(['event_id' => $noPlaceId, 'place' => 'Office', 'end' => '15:30'], 1);
+check('place and time together', $r['updated'] === true && $r['now']['place'] === 'Office' && $r['now']['end'] === '15:30', json_encode($r));
+$r = $upd->execute(['event_id' => $noPlaceId, 'place' => ''], 1);
+check('an empty place clears it', $r['updated'] === true && $r['now']['place'] === null, json_encode($r));
+check('nothing to change is refused', $upd->execute(['event_id' => $noPlaceId], 1)['updated'] === false);
+$res->execute(['id' => $r['change_id']], 1);   // leave the newest change restored, as the next section expects
+
 echo "6) get_change_log\n";
 $g = $get->execute([], 1);
 check('lists changes newest first with a restored flag', $g['available'] === true && count($g['changes']) >= 3 && $g['changes'][0]['restored'] === true && isset($g['changes'][0]['summary']), json_encode($g['changes'][0] ?? null));
