@@ -80,5 +80,45 @@ check('a run that ended hours ago (the job was down) is not announced', $sent ==
 $tool->execute(['plug' => 'washer', 'enabled' => false], 2);
 check('turning it off removes the subscription', $plugs->doneSubscriptions(2) === []);
 
+echo "4) the status the assistant answers from (report #97: it promised a push that was never coming)\n";
+$end = $t0 + 7200;                       // the run's last active minute (about; readings are per minute)
+$clock = 0;
+$st = new NotifyWhenDone($plugs, $owner, null, static function () use (&$clock): int { return $clock; });
+$sub = static function (int $since, ?int $notified = null) use ($db): void {
+    $db->exec('DELETE FROM plug_done_notify');
+    $db->prepare('INSERT INTO plug_done_notify (user_id, plug, created_at, notified_run_start) VALUES (2, ?, ?, ?)')->execute(['wash-aaaa', gmdate('Y-m-d H:i:s', $since), $notified === null ? null : gmdate('Y-m-d H:i:s', $notified)]);
+};
+$state = static function () use ($st, &$clock): array { return $st->execute([], 2)['status'][0] ?? []; };
+
+$readTo($end + 300); $clock = $end + 300; $sub($t0 - 3600);
+$r = $state();
+check('5 min after it stopped: waiting, with the time the push comes', $r['state'] === 'waiting' && $r['push_at'] !== null && str_contains($r['meaning'], 'about'), json_encode($r));
+
+$readTo($end + 700); $clock = $end + 700;
+check('11 min after, not yet sent: due (the job is not picking it up) — and told not to promise', $state()['state'] === 'due' && str_contains($state()['meaning'], 'Do NOT promise'));
+
+$sub($t0 - 3600, $t0);
+check('already announced', $state()['state'] === 'announced');
+
+$sub($end + 600);                        // asked AFTER the run ended — the case of report #97
+$r = $state();
+check('asked after the run ended: never announced, and it says when it asked', $r['state'] === 'before_request' && str_contains($r['meaning'], 'BEFORE the person asked'), json_encode($r));
+
+$sub($t0 - 3600); $readTo($end + 700 + 4 * 3600); $clock = $end + 700 + 4 * 3600;
+check('hours later: too old', $state()['state'] === 'too_old');
+
+$readTo($end + 700); $clock = $end + 700;
+$r = $st->execute(['plug' => 'washer'], 2);   // turning it on (now, in real time) after the run: that run is not announced, and it says so
+check('turning it on also returns where the last run stands', ($r['set'] ?? false) === true && ($r['status']['state'] ?? '') === 'before_request', json_encode($r));
+$db->exec('DELETE FROM plug_readings');
+$sub($t0 - 3600);
+check('no run in the last 12 hours', $state()['state'] === 'no_run');
+
+$db->exec("CREATE TABLE notification_prefs (user_id INT, type_key TEXT, enabled INT, banner INT DEFAULT 0)");
+$off = new NotifyWhenDone($plugs, $owner, new \App\Data\NotificationPrefs($db), static fn (): int => $end + 700);
+check('type default on: no warning', !isset($off->execute([], 2)['warning']));
+$db->exec("INSERT INTO notification_prefs (user_id, type_key, enabled) VALUES (2, 'plug_done', 0)");
+check('type switched off: a warning that no push will be sent', str_contains($off->execute([], 2)['warning'] ?? '', 'switched OFF'));
+
 printf("\n%d passed, %d failed\n", $pass, $fail);
 exit($fail > 0 ? 1 : 0);

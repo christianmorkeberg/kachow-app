@@ -38,9 +38,8 @@ final class PlugDone
             if ($runs === []) {
                 continue;
             }
-            $run    = end($runs);
-            $doneAt = $run['end'] + self::WAIT_S;
-            if ($now < $doneAt || $now - $doneAt > self::FRESH_S || $run['end'] <= $sub['since'] || ($sub['notified'] !== null && $run['start'] <= $sub['notified'])) {
+            $run = end($runs);
+            if (self::verdict($run, $sub, $now) !== 'due') {
                 continue;
             }
             if (!$this->plugs->claimDone($sub['user_id'], $sub['plug'], (int) $run['start'])) {
@@ -56,6 +55,33 @@ final class PlugDone
         }
 
         return ['checked' => $checked, 'sent' => $sent];
+    }
+
+    /**
+     * What became of a person's latest run of a plug: 'no_run', 'before_request' (it ended before they asked: never announced), 'announced' (already sent),
+     * 'waiting' (not over yet / the quiet period is still running), 'too_old' (over FRESH_S ago) or 'due' (over and not yet sent: the job sends it on its next pass).
+     * The job and the notify_when_done tool both read it, so what the assistant says is what the job will do.
+     *
+     * @param array<string,mixed>|null $run the latest run (PlugProfile::runs), or null
+     * @param array{since:int, notified:?int} $sub
+     */
+    public static function verdict(?array $run, array $sub, int $now): string
+    {
+        if ($run === null) {
+            return 'no_run';
+        }
+        if ($run['end'] <= $sub['since']) {
+            return 'before_request';
+        }
+        if ($sub['notified'] !== null && $run['start'] <= $sub['notified']) {
+            return 'announced';
+        }
+        $doneAt = $run['end'] + self::WAIT_S;
+        if ($now < $doneAt) {
+            return 'waiting';
+        }
+
+        return $now - $doneAt > self::FRESH_S ? 'too_old' : 'due';
     }
 
     /**
