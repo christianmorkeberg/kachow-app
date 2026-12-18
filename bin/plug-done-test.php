@@ -99,6 +99,11 @@ check('11 min after, not yet sent: due (the job is not picking it up) — and to
 
 $sub($t0 - 3600, $t0);
 check('already announced', $state()['state'] === 'announced');
+check('…and it says plainly that it HAS BEEN sent and is in the bell list', str_contains($state()['meaning'], 'HAS ALREADY BEEN SENT') && str_contains($state()['meaning'], 'bell'));
+$db->exec('CREATE TABLE notification_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, type TEXT, title TEXT, body TEXT, url TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, read_at TEXT)');
+$db->exec("INSERT INTO notification_history (user_id, type, title, body, url, created_at) VALUES (2, 'plug_done', 'Washer is done', '2h', '/', '2026-12-18 11:12:00')");
+$stH = new NotifyWhenDone($plugs, $owner, null, static function () use (&$clock): int { return $clock; }, new \App\Data\NotificationHistory($db));
+check('with the history: the time it was sent', str_contains($stH->execute([], 2)['status'][0]['meaning'] ?? '', 'at 11:12'));
 
 $sub($end + 600);                        // asked AFTER the run ended — the case of report #97
 $r = $state();

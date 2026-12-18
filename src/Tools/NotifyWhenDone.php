@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tools;
 
+use App\Data\NotificationHistory;
 use App\Data\NotificationPrefs;
 use App\Home\PlugDone;
 use App\Home\PlugPower;
@@ -16,7 +17,7 @@ use DateTimeZone;
 final class NotifyWhenDone implements Tool
 {
     /** @param (callable():int)|null $clock unix time (tests) */
-    public function __construct(private PlugPower $plugs, private ?\App\Home\PlugOwner $owner = null, private ?NotificationPrefs $prefs = null, private $clock = null)
+    public function __construct(private PlugPower $plugs, private ?\App\Home\PlugOwner $owner = null, private ?NotificationPrefs $prefs = null, private $clock = null, private ?NotificationHistory $history = null)
     {
     }
 
@@ -66,7 +67,7 @@ final class NotifyWhenDone implements Tool
             $subs = $this->plugs->doneSubscriptions($userId);
 
             return ['notified_about' => $listing(), 'note' => $subs === [] ? 'No appliance is turned on for this person. Ask which one (name_plug names them).' : 'These appliances send this person a push when a run is done.']
-                + ($subs === [] ? [] : ['status' => array_map(fn (array $s): array => $this->report($ownerId, $s, $labelOf($s['plug'])), $subs)] + $this->typeNote($userId));
+                + ($subs === [] ? [] : ['status' => array_map(fn (array $s): array => $this->report($ownerId, $userId, $s, $labelOf($s['plug'])), $subs)] + $this->typeNote($userId));
         }
         $key = PlugPower::match($all, $what);
         if ($key === null) {
@@ -84,11 +85,29 @@ final class NotifyWhenDone implements Tool
             'appliance'      => $labelOf($key),
             'notify'         => $on,
             'notified_about' => $listing(),
-            'status'         => $mine === [] ? null : $this->report($ownerId, $mine[0], $labelOf($key)),
+            'status'         => $mine === [] ? null : $this->report($ownerId, $userId, $mine[0], $labelOf($key)),
             'note'           => $on
                 ? 'This person gets a push about 10 minutes after a run of this appliance ends (under 15 W for 10 minutes). Runs that ended before now are not announced. The "Appliance is done" notification type must be on in their notification settings.'
                 : 'No more pushes about this appliance for this person.',
         ];
+    }
+
+    /** When the newest "<appliance> is done" push was recorded for this person (local, "H:i"), or null when unknown. */
+    private function sentAt(int $userId, string $label): ?string
+    {
+        try {
+            foreach ($this->history?->list($userId, 30) ?? [] as $e) {
+                if ($e['type'] === NotificationTypes::PLUG_DONE && $e['title'] === $label . ' is done') {
+                    $d = new DateTimeImmutable($e['at']);   // stored in the session zone (see NotificationHistory::list)
+
+                    return $d->format('H:i');
+                }
+            }
+        } catch (\Throwable) {
+            // no history: the push is still said to have been sent
+        }
+
+        return null;
     }
 
     /** @return array<string, mixed> empty, or a warning when this person has switched the "Appliance is done" notification type off */
@@ -115,7 +134,7 @@ final class NotifyWhenDone implements Tool
      *
      * @return array<string, mixed>
      */
-    private function report(int $ownerId, array $sub, string $label): array
+    private function report(int $ownerId, int $userId, array $sub, string $label): array
     {
         $now  = $this->clock !== null ? (int) ($this->clock)() : time();
         $runs = PlugProfile::runs($this->plugs->readings($ownerId, $sub['plug'], $now - 12 * 3600, $now));
@@ -125,10 +144,12 @@ final class NotifyWhenDone implements Tool
         $day  = static fn (int $ts): string => (new DateTimeImmutable('@' . $ts))->setTimezone($tz)->format('Y-m-d');
         $asked = ($day($sub['since']) === $day($now) ? '' : $day($sub['since']) . ' ') . $hm($sub['since']);
         $state = PlugDone::verdict($run, $sub, $now);
+        $sentAt = $state === 'announced' ? $this->sentAt($userId, $label) : null;
         $meaning = match ($state) {
             'no_run'         => 'No run in the last 12 hours, so there is nothing to announce yet.',
             'before_request' => 'The last run ended at ' . $hm((int) $run['end']) . ', BEFORE the person asked for the push (at ' . $asked . '), so that run is never announced. The next run will be.',
-            'announced'      => 'The push for the run that ended at ' . ($run !== null ? $hm((int) $run['end']) : '') . ' was already sent (if it did not arrive: check the notification settings and that the phone is registered).',
+            'announced'      => 'The push for the run that ended at ' . ($run !== null ? $hm((int) $run['end']) : '') . ' HAS ALREADY BEEN SENT' . ($sentAt !== null ? ' (at ' . $sentAt . ')' : '') . ' — it is not still coming. '
+                . 'It is also in the notification list (the bell), so the person can read it there if they missed it.',
             'waiting'        => 'The plug last drew power at ' . ($run !== null ? $hm((int) $run['end']) : '') . '; the push comes after ' . (PlugDone::WAIT_S / 60) . ' quiet minutes, at about ' . ($run !== null ? $hm((int) $run['end'] + PlugDone::WAIT_S) : '') . '.',
             'too_old'        => 'The last run ended at ' . ($run !== null ? $hm((int) $run['end']) : '') . ', more than ' . (PlugDone::FRESH_S / 3600) . ' hours ago, so it is no longer announced.',
             default          => 'The run is over and the push is due but has not been sent: the job that sends it (every minute) is not picking it up. Do NOT promise it will arrive; tell the person it needs the owner to look at.',
