@@ -133,8 +133,8 @@ final class VoiceSession
     public static function prompt(array $memories, array $instructions, string $agenda, ?DateTimeImmutable $now = null, string $language = 'auto', array $stopWords = [], string $routines = ''): string
     {
         $lang = match (self::language($language)) {
-            'en'    => 'LANGUAGE: always speak English, whatever language the user uses.',
-            'da'    => 'LANGUAGE: always speak Danish (dansk), whatever language the user uses.',
+            'en'    => 'LANGUAGE: always speak English, whatever language the user uses. The language is chosen with the EN | DA button on screen; if asked why you speak it, or to change it, say so — never claim it cannot be changed.',
+            'da'    => 'LANGUAGE: always speak Danish (dansk), whatever language the user uses. The language is chosen with the EN | DA button on screen; if asked why you speak it, or to change it, say so — never claim it cannot be changed.',
             default => 'LANGUAGE: you speak ONLY English or Danish. Reply in the language the user just spoke (Danish → Danish, English → English); '
                 . 'if unsure, use English. Never use any other language — unclear audio is still English or Danish.',
         };
