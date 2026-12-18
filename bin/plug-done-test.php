@@ -108,8 +108,10 @@ $sub($t0 - 3600); $readTo($end + 700 + 4 * 3600); $clock = $end + 700 + 4 * 3600
 check('hours later: too old', $state()['state'] === 'too_old');
 
 $readTo($end + 700); $clock = $end + 700;
-$r = $st->execute(['plug' => 'washer'], 2);   // turning it on (now, in real time) after the run: that run is not announced, and it says so
-check('turning it on also returns where the last run stands', ($r['set'] ?? false) === true && ($r['status']['state'] ?? '') === 'before_request', json_encode($r));
+$r = $st->execute(['plug' => 'washer'], 2);   
+check('turning it on also returns where the last run stands', ($r['set'] ?? false) === true && isset($r['status']['state']) && ($r['status']['last_run']['minutes'] ?? 0) === 120, json_encode($r));
+$db->exec("UPDATE plug_done_notify SET created_at = '" . gmdate('Y-m-d H:i:s', $end + 600) . "'");   // (the subscription is stamped with the real clock; the fixture lives in 2027)
+check('…and that run, ended before the person asked, is not announced', $state()['state'] === 'before_request');
 $db->exec('DELETE FROM plug_readings');
 $sub($t0 - 3600);
 check('no run in the last 12 hours', $state()['state'] === 'no_run');
