@@ -32,7 +32,7 @@ final class ProgramCard
      * @param list<array<string, mixed>> $all the user's programmes
      * @return array<string, mixed>
      */
-    public static function forUser(\App\Data\TrainingPrograms $programs, int $userId, ?DateTimeImmutable $now = null, ?\App\Data\Users $users = null): array
+    public static function forUser(\App\Data\TrainingPrograms $programs, int $userId, ?DateTimeImmutable $now = null, ?\App\Data\Users $users = null, ?\App\Training\TrainingMax $maxes = null): array
     {
         $all = $programs->all($userId);
         if ($all === []) {
@@ -40,7 +40,7 @@ final class ProgramCard
         }
         $p = array_values(array_filter($all, static fn (array $x): bool => $x['status'] === 'active'))[0] ?? $all[0];
 
-        return self::build($p, $programs->days($userId, $p['id']), $now, 'Europe/Copenhagen', self::people($programs, $p, $users), $userId);
+        return self::build($p, $programs->days($userId, $p['id']), $now, 'Europe/Copenhagen', self::people($programs, $p, $users), $userId, $maxes);
     }
 
     /** The people on a shared programme as [id => first name] (empty for a programme that is only one person's). @return array<int, string> */
@@ -60,8 +60,19 @@ final class ProgramCard
     }
 
     /** @param array<int, string> $people the people on a shared programme [id => first name], for the "who is this day for" chips; $me = the viewer */
-    public static function build(array $program, array $days, ?DateTimeImmutable $now = null, string $tz = 'Europe/Copenhagen', array $people = [], ?int $me = null): array
+    public static function build(array $program, array $days, ?DateTimeImmutable $now = null, string $tz = 'Europe/Copenhagen', array $people = [], ?int $me = null, ?\App\Training\TrainingMax $maxes = null): array
     {
+        $maxCache = [];   // the viewer's training max per exercise, so a percentage can also show its kg
+        $maxFor   = static function (string $exercise) use ($maxes, $me, &$maxCache): ?float {
+            if ($maxes === null || $me === null) {
+                return null;
+            }
+            try {
+                return $maxCache[$exercise] ??= $maxes->forExercise($me, $exercise)['max'];
+            } catch (\Throwable $e) {
+                return null;
+            }
+        };
         $now   = $now ?? new DateTimeImmutable('now', new DateTimeZone($tz));
         $weeks = [];
         foreach ($days as $d) {
@@ -69,7 +80,7 @@ final class ProgramCard
             $weeks[$key] ??= ['week' => $d['week'], 'year' => $d['year'], 'days' => []];
             $weeks[$key]['days'][] = [
                 'weekday' => $d['weekday'], 'name' => self::NAMES[$d['weekday']] ?? '', 'title' => $d['title'], 'note' => $d['note'], 'audience' => $d['audience'] ?? null,
-                'items'   => array_map([ProgramInput::class, 'itemLabel'], $d['items']),
+                'items'   => array_map(static fn (array $it): string => ProgramInput::itemLabel($it, ($it['percent'] ?? null) !== null || is_array($it['set_plan'] ?? null) ? $maxFor((string) $it['exercise']) : null), $d['items']),
             ];
         }
         $thisWeek = \App\Data\TrainingPrograms::weekFor($program, $now);

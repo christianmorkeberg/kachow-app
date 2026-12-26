@@ -140,7 +140,7 @@ final class ToolRegistry
         // Training programmes: a multi-week plan as data; a programme day becomes the day's plan when asked for (ProgramPlanner).
         $registry->register(new SaveTrainingProgram($programs));
         $registry->register(new AddProgramDays($programs, $users));
-        $registry->register(new GetTrainingProgram($programs, $users));
+        $registry->register(new GetTrainingProgram($programs, $users, new \App\Training\TrainingMax($workouts, $exerciseAliases)));
         $registry->register(new UpdateTrainingProgram($programs));
         $registry->register(new ShareTrainingProgram($programs, $connections));
         $registry->register(new RemoveProgramDays($programs));

@@ -66,10 +66,10 @@ final class ProgramInput
      *
      * @param array{exercise:string, sets:?int, reps:?int, weight:?float, note:?string} $i
      */
-    public static function itemLabel(array $i): string
+    public static function itemLabel(array $i, ?float $max = null): string
     {
         if (($i['percent'] ?? null) !== null || is_array($i['set_plan'] ?? null)) {
-            $line = $i['exercise'] . ' ' . SetPlan::label($i);
+            $line = $i['exercise'] . ' ' . SetPlan::label($i, $max);
 
             return ($i['note'] ?? null) !== null && $i['note'] !== '' ? $line . ' — ' . $i['note'] : $line;
         }

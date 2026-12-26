@@ -40,6 +40,13 @@ check('uniform fields pass through; junk becomes null', SetPlan::normalize(['set
 check('expand: one target per set', count(SetPlan::expand(['sets' => 3, 'reps' => 5, 'percent' => 75])) === 3 && array_column(SetPlan::expand($n), 'percent') === [50.0, 60.0, 70.0]);
 check('the line: uniform, ramp, fixed weight, plain', SetPlan::label(['sets' => 3, 'reps' => 5, 'percent' => 75]) === '3 × 5 · 75%' && SetPlan::label($n + ['reps' => null]) === '3 × 3 · 50 / 60 / 70%'
     && SetPlan::label(['sets' => 4, 'reps' => 8, 'weight' => 60.0]) === '4 × 8 · 60 kg' && SetPlan::label(['sets' => 3, 'reps' => 8]) === '3 × 8', SetPlan::label($n));
+check('a percentage also shows its kg when the max is known (uniform, ramp, no max, fixed weight untouched)',
+    SetPlan::label(['sets' => 3, 'reps' => 5, 'percent' => 75], 120.0) === '3 × 5 · 75% · 90 kg'
+    && SetPlan::label($n + ['reps' => null], 100.0) === '3 × 3 · 50 / 60 / 70% · 50 / 60 / 70 kg'
+    && SetPlan::label(['sets' => 3, 'reps' => 5, 'percent' => 75], null) === '3 × 5 · 75%'
+    && SetPlan::label(['sets' => 4, 'reps' => 8, 'weight' => 60.0], 120.0) === '4 × 8 · 60 kg'
+    && ProgramInput::itemLabel(['exercise' => 'Bench press', 'sets' => 3, 'reps' => 5, 'weight' => null, 'percent' => 75.0, 'set_plan' => null, 'note' => null], 82.0) === 'Bench press 3 × 5 · 75% · 62.5 kg',
+    SetPlan::label(['sets' => 3, 'reps' => 5, 'percent' => 75], 120.0));
 check('old-style items keep their old line (no percent, no plan)', ProgramInput::itemLabel(['exercise' => 'Deadlift', 'sets' => 1, 'reps' => 4, 'weight' => 117.0, 'note' => null]) === 'Deadlift 1×4 @ 117 kg');
 check('the new line for percent items', ProgramInput::itemLabel(['exercise' => 'Bench press', 'sets' => 3, 'reps' => 5, 'weight' => null, 'percent' => 75.0, 'set_plan' => null, 'note' => null]) === 'Bench press 3 × 5 · 75%');
 check('who a day is for, as people say it', ProgramAudience::resolve('both', 2, []) === null && ProgramAudience::resolve('only me', 2, []) === 2
@@ -97,6 +104,13 @@ check('tested 1RM first', $mx['max'] === 110.0 && $mx['basis'] === 'tested');
 $ms = $M->forExercise(2, 'Squat');
 check('no tested max: the estimate (Epley 80 × 5)', $ms['basis'] === 'estimated' && abs($ms['max'] - 93.3) < 0.05, json_encode($ms));
 check('another person\'s name for the same lift: Alex\'s alias finds her Bænkpres', $M->forExercise(2, 'Bench press')['exercise'] === 'Bænkpres' && $M->forExercise(2, 'Bench press')['max'] === 63.0);
+$cardDays = [['year' => 2026, 'week' => 52, 'weekday' => 1, 'title' => null, 'note' => null, 'audience' => null, 'items' => [
+    ['exercise' => 'Bench press', 'sets' => 3, 'reps' => 5, 'weight' => null, 'percent' => 75.0, 'set_plan' => null, 'note' => null],
+    ['exercise' => 'Row', 'sets' => 3, 'reps' => 8, 'weight' => null, 'percent' => 70.0, 'set_plan' => null, 'note' => null]]]];
+$cardProg = ['id' => 1, 'name' => 'P', 'status' => 'active', 'week_mode' => 'calendar', 'start_date' => null, 'repeat_weeks' => null, 'connection_id' => null];
+$cardOf   = static fn (int $me, ?TrainingMax $m): array => \App\Support\ProgramCard::build($cardProg, $cardDays, null, 'Europe/Copenhagen', [], $me, $m)['weeks'][0]['days'][0]['items'];
+check('the programme card shows the percentage AND the viewer\'s own kg (a lift with no max keeps the percentage only)',
+    $cardOf(1, $M) === ['Bench press 3 × 5 · 75% · 82.5 kg', 'Row 3 × 8 · 70%'] && $cardOf(2, $M)[0] === 'Bench press 3 × 5 · 75% · 47.5 kg' && $cardOf(1, null)[0] === 'Bench press 3 × 5 · 75%', json_encode($cardOf(1, $M)));
 check('nothing logged: unknown, not a guess', $M->forExercise(1, 'Row')['max'] === null && $M->forExercise(1, 'Row')['basis'] === null);
 $M->setOverride(1, 'Bench press', 100.0);
 check('an override beats the tested max, and can be cleared again', $M->forExercise(1, 'Bench press')['max'] === 100.0 && $M->forExercise(1, 'Bench press')['basis'] === 'override' && $M->setOverride(1, 'Bench press', null) && $M->forExercise(1, 'Bench press')['basis'] === 'tested');
