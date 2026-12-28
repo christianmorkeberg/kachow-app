@@ -159,6 +159,38 @@ final class PowerPrices
     }
 
     /**
+     * The same all-in price per spot-price slot (15 minutes — or the hour, for older data) instead of per hour: [{ts, local (Y-m-d\TH:i), total}], oldest first. The tariffs
+     * are still hourly, so within an hour only the spot price moves. Used for the exact price under a finger and the "same quarter, last 30 days" context.
+     *
+     * @return list<array{ts:int, local:string, total:float}>
+     */
+    public function quarters(DateTimeImmutable $from, DateTimeImmutable $to): array
+    {
+        $from = $from->setTimezone($this->tz);
+        $to   = $to->setTimezone($this->tz);
+        $spot = $this->api->spotPrices($this->area, $from->format('Y-m-d\TH:i'), $to->format('Y-m-d\TH:i'));
+        try {
+            $grid = $this->api->priceList($this->gridGln, [$this->gridCode]);
+            $ener = $this->api->priceList(self::ENERGINET_GLN, [self::SYSTEM_TARIFF, self::TRANSMISSION, self::ELECTRICITY_TAX]);
+        } catch (Throwable $e) {
+            $grid = $ener = [];
+        }
+        $out = [];
+        foreach ($spot as $row) {
+            $utc   = new DateTimeImmutable($row['utc'], new DateTimeZone('UTC'));
+            $local = $utc->setTimezone($this->tz);
+            $stamp = $local->format('Y-m-d\TH:i:s');
+            $slot  = (int) $local->format('G');
+            $fees  = ($this->rate($grid, $this->gridCode, $stamp, $slot) ?? 0.0)
+                + ($this->rate($ener, self::SYSTEM_TARIFF, $stamp, $slot) ?? 0.0) + ($this->rate($ener, self::TRANSMISSION, $stamp, $slot) ?? 0.0)
+                + ($this->rate($ener, self::ELECTRICITY_TAX, $stamp, $slot) ?? 0.0);
+            $out[] = ['ts' => $utc->getTimestamp(), 'local' => $local->format('Y-m-d\TH:i'), 'total' => round((($row['dkk_mwh'] / 1000.0) + $fees + $this->supplierMarkup) * self::VAT, 3)];
+        }
+
+        return $out;
+    }
+
+    /**
      * The cheapest run of $len consecutive hours (lowest average all-in price) among the given hours.
      *
      * @param list<array<string,mixed>> $hours

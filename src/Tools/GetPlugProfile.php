@@ -101,6 +101,10 @@ final class GetPlugProfile implements Tool
             }
         }
         $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId), 'Europe/Copenhagen', $this->plugs->runLabels($userId));
+        // The price line's detail: every quarter (the exact price under a finger) and the average of the same quarter of the day over the last 30 days (the context for it).
+        $qc = $this->prices !== null && $pricesError === null ? PlugPrices::quarterContext($this->prices->forUser($userId), $now) : ['quarters' => [], 'avg' => []];
+        $card['price_quarters'] = $qc['quarters'];
+        $card['price_avg']      = $qc['avg'];
         $card['prices_error'] = $pricesError;   // why there are no prices (shown on the card, so a failing price service is visible and not just "not available")
         // The merged 'Plugs' card also shows what the plugs use right now: today's consumption card rides along (the card's live circle and its consumption view start from it).
         $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices->forUser($userId), $from, $to);

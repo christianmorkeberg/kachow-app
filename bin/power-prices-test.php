@@ -48,6 +48,17 @@ check('18:00 total = (1.00 + 0.50 + 0.11 + 0.01) x 1.25 = 2.025', abs($res['hour
 check('expired tax row ignored', $res['hours'][0]['fees'] < 1.1, (string) $res['hours'][0]['fees']);
 check('complete when every tariff was found', $res['incomplete'] === false);
 
+echo "1b) the same price per quarter, and the 30-day same-quarter average\n";
+$qs = $svc->quarters(new DateTimeImmutable('2026-10-29 18:00', $tz), new DateTimeImmutable('2026-10-30 07:00', $tz));
+check('one row per 15-minute slot (52), the 18:00 and 18:45 quarters both cost the 18:00 hour all-in', count($qs) === 52 && abs($qs[0]['total'] - 2.025) < 0.001 && abs($qs[3]['total'] - 2.025) < 0.001 && $qs[0]['local'] === '2026-10-29T18:00' && $qs[1]['local'] === '2026-10-29T18:15', json_encode([count($qs), $qs[0] ?? null]));
+// a quarter whose spot differs inside an hour: the price follows the quarter, the tariff stays the hour's
+$rows = [['ts' => 1000, 'local' => '2026-10-01T10:15', 'total' => 1.0], ['ts' => 2000, 'local' => '2026-10-02T10:15', 'total' => 2.0], ['ts' => 3000, 'local' => '2026-10-02T10:30', 'total' => 4.0],
+         ['ts' => 90000, 'local' => '2026-10-03T10:15', 'total' => 9.0], ['ts' => 91000, 'local' => '2026-10-03T10:30', 'total' => 5.0]];
+$sum = \App\Home\PlugPrices::quarterSummary($rows, 90500, 30);
+check('average per quarter of the day (10:15 = 41) over the quarters BEFORE this one: (1+2)/2; 10:30 = 4; ahead = from this hour on', $sum['avg'][41] === 1.5 && $sum['avg'][42] === 4.0 && !isset($sum['avg'][43])
+    && $sum['quarters'] === [[90000, 9.0], [91000, 5.0]], json_encode($sum));
+check('nothing older than the window counts', \App\Home\PlugPrices::quarterSummary($rows, 90500, 0)['avg'] === []);
+
 echo "2) cheapest window\n";
 $w = PowerPrices::cheapestWindow($res['hours'], 2);
 check('2h window = cheap spot + cheap night tariff (00:00)', $w !== null && $res['hours'][$w['index']]['start'] === '2026-10-30T00:00', json_encode($w));
