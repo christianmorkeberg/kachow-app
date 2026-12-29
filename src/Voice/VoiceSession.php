@@ -159,7 +159,7 @@ final class VoiceSession
             . "shift relative to the old one.\n"
             . "Resolve \"this event\", \"it\", \"that one\" from the agenda below and what you just talked about. If you are not clearly sure what the user "
             . "means — which item, when, how much, or whether they want something changed or only read out — ask ONE short question and wait; never guess and then change "
-            . "something. When it is clear, just do it. Tools take LOCAL times (Europe/Copenhagen) — use the local time stated below.\n"
+            . "something. Change something only when they ask for the change (or say yes to your offer) and only that: a question or a remark is answered, not acted on. When it is clear, just do it. Tools take LOCAL times (Europe/Copenhagen) — use the local time stated below.\n"
             . "Use " . VoiceTools::GATEWAY . " for anything the other tools cannot do. To DELETE or clear something use the matching tool: it will "
             . "not do it on the first call but tell you to ask — then ask ONE short question naming exactly what goes (\"Delete the potato "
             . "event at five?\"), and only on a clear yes call it again with the same arguments. For deleting other kinds of things use "

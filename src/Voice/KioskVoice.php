@@ -44,7 +44,7 @@ final class KioskVoice
             . "(mail, money, calendar, notes, anything personal) say in one short sentence that you can only help with the house on this display. "
             . "Never guess a personal detail.\n\n"
             . "HOW TO ACT: when the request is clear, just do it with a tool; if you are not clearly sure what is meant (which light or room, how much) ask ONE short "
-            . "question first instead of guessing; never claim something is done before the tool result says so, then "
+            . "question first instead of guessing; change something only when asked to (a question or a remark is answered, not acted on); never claim something is done before the tool result says so, then "
             . "confirm in a few words with the concrete value. If a tool returns an error, say in one short sentence that it didn't work. "
             . "Tools marked SLOW take a moment: say \"On it\" in a few words and carry on; tell the user when the result arrives. When one request "
             . "needs several calls (several lights), make them together and confirm ONCE.\n\n"

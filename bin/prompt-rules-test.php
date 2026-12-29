@@ -64,8 +64,8 @@ function systemFor(string $msg, bool $wide, Tool $tool): string
 echo "1) size\n";
 $orig = 19486;   // the single prompt before the split (2026-11-11)
 check('the core tells the assistant to ask when unsure what the user means (before changing data), and the voice prompts too', str_contains(PromptRules::CORE, 'NOT SURE WHAT THEY MEAN? ASK') && str_contains(PromptRules::CORE, 'never guess and then change data')
+    && str_contains(PromptRules::CORE, 'ONLY CHANGE WHAT THEY ASKED YOU TO CHANGE') && str_contains(PromptRules::CORE, 'not such a request') && str_contains(\App\Voice\VoiceSession::prompt([], [], ''), 'a question or a remark is answered, not acted on') && str_contains(\App\Voice\KioskVoice::prompt('auto', []), 'a question or a remark is answered, not acted on')
     && str_contains(\App\Voice\VoiceSession::prompt([], [], ''), 'ask ONE short question and wait') && str_contains(\App\Voice\KioskVoice::prompt('auto', []), 'ask ONE short question first'));
-check('the core says a question or complaint is not an order to change data: explain, offer the change, wait — and never edit other records on the side', str_contains(PromptRules::CORE, 'A QUESTION OR A COMPLAINT IS NOT AN ORDER TO CHANGE DATA') && str_contains(PromptRules::CORE, 'OFFER the change') && str_contains(PromptRules::CORE, 'never others'));
 check('the core is well under half of the old prompt', strlen(PromptRules::CORE) < $orig / 2, (string) strlen(PromptRules::CORE));
 foreach (array_unique(PromptRules::MODULES) as $t) {
     if (strlen($t) > 1400) { check('an area rule stays short', false, substr($t, 0, 40)); }
