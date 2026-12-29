@@ -100,13 +100,18 @@ final class GetPlugProfile implements Tool
                 $finishBy = $d->getTimestamp();
             }
         }
-        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId), 'Europe/Copenhagen', $this->plugs->runLabels($userId));
+        // The hours the published prices do not reach yet (tomorrow before ~13:00) as a forecast, up to tomorrow midnight: drawn dashed and lighter, and also used to find the cheapest start (flagged `fc`).
+        $fcList = $this->prices !== null && $pricesError === null ? PlugPrices::forecast($this->prices->forUser($userId), $this->forecast, $prices, $now) : [];
+        $fcMap  = [];
+        foreach ($fcList as [$fts, $fkr]) {
+            $fcMap[$fts] = $fkr;
+        }
+        $card = PlugProfile::card($use, $by, $prices, $now, $days, $finishBy, $this->plugs->programmeNames($userId), 'Europe/Copenhagen', $this->plugs->runLabels($userId), $fcMap);
         // The price line's detail: every quarter (the exact price under a finger) and the average of the same quarter of the day over the last 30 days (the context for it).
         $qc = $this->prices !== null && $pricesError === null ? PlugPrices::quarterContext($this->prices->forUser($userId), $now) : ['quarters' => [], 'avg' => []];
         $card['price_quarters'] = $qc['quarters'];
         $card['price_avg']      = $qc['avg'];
-        // The hours the published prices do not reach yet (tomorrow before ~13:00) as a forecast, up to tomorrow midnight: drawn dashed and lighter, never used for the cheapest-start maths.
-        $card['price_forecast'] = $this->prices !== null && $pricesError === null ? PlugPrices::forecast($this->prices->forUser($userId), $this->forecast, $prices, $now) : [];
+        $card['price_forecast'] = $fcList;
         $card['prices_error'] = $pricesError;   // why there are no prices (shown on the card, so a failing price service is visible and not just "not available")
         // The merged 'Plugs' card also shows what the plugs use right now: today's consumption card rides along (the card's live circle and its consumption view start from it).
         $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices->forUser($userId), $from, $to);
@@ -126,10 +131,10 @@ final class GetPlugProfile implements Tool
                     'appliance' => $c['label'], 'programme' => $g['label'], 'programme_number' => $g['n'], 'named' => $g['name'] !== null, 'runs' => $g['runs'],
                     'typical_minutes' => $g['typical_min'], 'typical_kwh' => $g['kwh'], 'median_run_kwh' => $g['kwh_median'], 'peak_w' => $g['peak_w'],
                     'cost_if_started_now_kr' => $g['now_cost'],
-                    'cheapest_start' => $g['best'] === null ? null : ['at' => $g['best']['at'], 'cost_kr' => $g['best']['cost'], 'saving_vs_now_pct' => $g['best']['saving_pct']],
+                    'cheapest_start' => $g['best'] === null ? null : ['at' => $g['best']['at'], 'cost_kr' => $g['best']['cost'], 'saving_vs_now_pct' => $g['best']['saving_pct']] + (!empty($g['best']['fc']) ? ['estimate_from_forecast' => true] : []),
                     'plan_for_deadline' => $g['plan'] === null ? null : ($g['plan']['start'] === null
                         ? ['finish_by' => $g['plan']['finish_by'], 'result' => 'no start fits: the run would reach past the published prices or the deadline is too soon']
-                        : ['finish_by' => $g['plan']['finish_by'], 'start_at' => $g['plan']['start']['at'], 'ends' => $g['plan']['start']['ends'], 'cost_kr' => $g['plan']['start']['cost'], 'saving_vs_now_pct' => $g['plan']['start']['saving_pct']]),
+                        : ['finish_by' => $g['plan']['finish_by'], 'start_at' => $g['plan']['start']['at'], 'ends' => $g['plan']['start']['ends'], 'cost_kr' => $g['plan']['start']['cost'], 'saving_vs_now_pct' => $g['plan']['start']['saving_pct']] + (!empty($g['plan']['start']['fc']) ? ['estimate_from_forecast' => true] : [])),
                 ];
             }
         }
@@ -137,7 +142,7 @@ final class GetPlugProfile implements Tool
         return [
             'based_on_days' => $days,
             'programmes' => $out,
-            'note' => 'Costs use the all-in hourly price incl. VAT for the published hours (up to about tomorrow evening); starts whose run reaches unpublished prices are left out. Few runs = a rough profile.',
+            'note' => 'Costs use the all-in hourly price incl. VAT for the published hours (up to about tomorrow evening); before ~13:00 the hours not published yet use a price FORECAST up to tomorrow midnight, and a start that depends on it is marked estimate_from_forecast (say "around" and that it is a forecast; the real price is known after ~13:00). Starts reaching past the forecast are left out. Few runs = a rough profile.',
             '_render' => $card,
         ];
     }

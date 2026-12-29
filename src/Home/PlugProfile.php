@@ -193,6 +193,18 @@ final class PlugProfile
         return $out;
     }
 
+    /** Does a run starting at $startTs touch an hour of $hours (hour timestamps as keys)? Same bucket arithmetic as startCosts. @param array{bucket_min:int, curve:list<array{m:int,w:float}>} $profile @param array<int,mixed> $hours */
+    private static function usesHours(array $profile, int $startTs, array $hours): bool
+    {
+        foreach ($profile['curve'] as $c) {
+            if (isset($hours[(int) (floor(($startTs + ($c['m'] + $profile['bucket_min'] / 2) * 60) / 3600) * 3600)])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * The cost of one run by start time on a 15-minute grid (the first point is "now"), as [ts, cost] pairs.
      *
@@ -411,8 +423,10 @@ final class PlugProfile
      *
      * @return list<array<string,mixed>>
      */
-    public static function plugProgrammes(array $runs, array $saved, array $prices, int $now, ?int $finishBy, string $tz = 'Europe/Copenhagen', array $labels = []): array
+    public static function plugProgrammes(array $runs, array $saved, array $prices, int $now, ?int $finishBy, string $tz = 'Europe/Copenhagen', array $labels = [], array $forecast = []): array
     {
+        $forecast = array_diff_key($forecast, $prices);   // only hours without a published price are a forecast
+        $ahead    = $prices + $forecast;
         $zone = new DateTimeZone($tz);
         $at   = static fn (int $ts, string $f): string => (new DateTimeImmutable('@' . $ts))->setTimezone($zone)->format($f);
         $out   = [];
@@ -473,7 +487,8 @@ final class PlugProfile
                     $taken[] = $hit['index'];
                 }
             }
-            $costs   = $prices === [] ? [] : self::costCurve($prof, $prices, $now);
+            $costs   = $prices === [] ? [] : self::costCurve($prof, $ahead, $now);
+            $isFc    = static fn (?array $c): bool => $c !== null && $forecast !== [] && self::usesHours($prof, $c['ts'], $forecast);
             $runSec  = $prof['typical_min'] * 60;
             $nowCost = $costs !== [] && $costs[0]['ts'] === $now ? $costs[0]['cost'] : null;
             $best    = self::bestStart($costs, $runSec);
@@ -503,10 +518,10 @@ final class PlugProfile
                 'curve'       => $prof['curve'],
                 'now_cost'    => $nowCost,
                 'cost_curve'  => array_map(static fn (array $c): array => [$c['ts'], $c['cost']], $costs),
-                'best'        => $best === null ? null : ['ts' => $best['ts'], 'at' => $at($best['ts'], 'D H:i'), 'cost' => $best['cost'], 'saving_pct' => $saving($best)],
+                'best'        => $best === null ? null : ['ts' => $best['ts'], 'at' => $at($best['ts'], 'D H:i'), 'cost' => $best['cost'], 'saving_pct' => $saving($best)] + ($isFc($best) ? ['fc' => true] : []),
                 'plan'        => $finishBy === null ? null : [
                     'finish_by' => $at($finishBy, 'D H:i'),
-                    'start'     => $plan === null ? null : ['ts' => $plan['ts'], 'at' => $at($plan['ts'], 'D H:i'), 'cost' => $plan['cost'], 'saving_pct' => $saving($plan), 'ends' => $at($plan['ts'] + $runSec, 'H:i')],
+                    'start'     => $plan === null ? null : ['ts' => $plan['ts'], 'at' => $at($plan['ts'], 'D H:i'), 'cost' => $plan['cost'], 'saving_pct' => $saving($plan), 'ends' => $at($plan['ts'] + $runSec, 'H:i')] + ($isFc($plan) ? ['fc' => true] : []),
                 ],
                 'cost_stats'  => $costStats,
                 'missed'      => $prices === [] ? null : self::missedSavings($g['runs'], $prices),
@@ -551,10 +566,11 @@ final class PlugProfile
      * @param array<string, list<array{ts:int, watts:float, wh:?float}>> $readingsByPlug
      * @param array<int,float> $prices
      * @param array<string, list<array{name:string, minutes:int, kwh:float}>> $names saved programme names by plug
+     * @param array<int,float> $forecast kr/kWh by UTC hour for hours the published prices do not cover yet: used for the cost curve, the cheapest start and the plan (flagged `fc`), never for what past runs cost
      *
      * @return array<string,mixed>
      */
-    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, array $names = [], string $tz = 'Europe/Copenhagen', array $labels = []): array
+    public static function card(array $plugs, array $readingsByPlug, array $prices, int $now, int $days, ?int $finishBy = null, array $names = [], string $tz = 'Europe/Copenhagen', array $labels = [], array $forecast = []): array
     {
         $cards = [];
         $runsBy = [];
@@ -565,7 +581,7 @@ final class PlugProfile
         }
         foreach ($plugs as $p) {
             $runs = $runsBy[$p['plug']];
-            $progs = self::plugProgrammes($runs, $names[$p['plug']] ?? [], $prices, $now, $finishBy, $tz, $labels[$p['plug']] ?? []);
+            $progs = self::plugProgrammes($runs, $names[$p['plug']] ?? [], $prices, $now, $finishBy, $tz, $labels[$p['plug']] ?? [], $forecast);
             if ($progs === []) {
                 continue;
             }

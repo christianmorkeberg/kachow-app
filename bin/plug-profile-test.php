@@ -88,6 +88,20 @@ check('card: cost curve on a 15 min grid starting at now', $d['cost_curve'][0][0
 $np = PlugProfile::card($plugs, ['p1' => $all], [], $base, 30);
 check('no prices: profile still there, no costs', $np['prices_ok'] === false && $np['plugs'][0]['programmes'][0]['now_cost'] === null && $np['plugs'][0]['programmes'][0]['cost_curve'] === [] && $np['plugs'][0]['programmes'][0]['curve'] !== []);
 
+// 7b) The forecast: published prices stop at +6 h; the hours after are cheap only in the FORECAST, so the cheapest start moves there and is flagged.
+$pubOnly = []; foreach ($prices as $ts => $p) { if ($ts < $base + 6 * 3600) { $pubOnly[$ts] = 2.0; } }
+$fcMap = []; for ($h = 6; $h < 20; $h++) { $fcMap[$base + $h * 3600] = ($h >= 10 && $h <= 12) ? 0.5 : 2.0; }
+$withFc = PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30, null, [], 'Europe/Copenhagen', [], $fcMap);
+$noFc   = PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30);
+$dF = $withFc['plugs'][0]['programmes'][0]; $dN = $noFc['plugs'][0]['programmes'][0];
+check('without a forecast the best start is among the published hours and not flagged', $dN['best'] !== null && $dN['best']['ts'] < $base + 6 * 3600 && !isset($dN['best']['fc']));
+check('with a forecast the cheapest start is in the cheap forecast hours (10:00–12:00 after base), cheaper than before, flagged fc', $dF['best'] !== null && $dF['best']['ts'] >= $base + 10 * 3600 && $dF['best']['ts'] <= $base + 12 * 3600
+    && ($dF['best']['fc'] ?? false) === true && $dF['best']['cost'] < $dN['best']['cost'], json_encode($dF['best']));
+check('the cost curve reaches into the forecast; the card\'s published price line does NOT contain forecast hours; now-cost is unchanged', end($dF['cost_curve'])[0] > $base + 6 * 3600 && max(array_column($withFc['price_hours'], 0)) < $base + 6 * 3600 && $dF['now_cost'] === $dN['now_cost']);
+$planF = PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30, $base + 14 * 3600, [], 'Europe/Copenhagen', [], $fcMap)['plugs'][0]['programmes'][0]['plan']['start'];
+check('a deadline plan can also use the forecast, flagged', $planF !== null && ($planF['fc'] ?? false) === true && $planF['ts'] >= $base + 10 * 3600, json_encode($planF));
+check('a forecast hour that is also published is ignored (the published price wins)', PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30, null, [], 'Europe/Copenhagen', [], [$base => 0.01])['plugs'][0]['programmes'][0]['now_cost'] === $dN['now_cost']);
+
 // 8) Planning with a deadline: cheap hours are +3..+5 h; the run takes ~61 min.
 $costsAll = PlugProfile::costCurve($prof, $prices, $base + 600);
 $runSec = $prof['typical_min'] * 60;
