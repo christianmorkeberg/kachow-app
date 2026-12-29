@@ -30,6 +30,13 @@ final class ToolRanker
     /** The escape hatch of a targeted list: unlocks every tool for the rest of the turn. Not a registry tool — the loop answers it itself. */
     public const MORE_TOOLS     = 'more_tools';
 
+    /** Always carried with their full declaration, whatever the usage: small and generic enough that an extra round to load them would be silly or they must be at hand. */
+    public const FULL_ALWAYS    = ['remember_about_me', 'run_routine', 'explain_capabilities', 'get_settings'];
+    /** A declaration shorter than this is not worth an index line and an extra round to load: it stays in full. */
+    public const INDEX_MIN      = 1000;
+    /** Longest index line, in chars. */
+    public const INDEX_LINE     = 100;
+
     /** Never judged here: the web tools are opt-in per turn, by their own consent rule. */
     public const IGNORED = ['web_search', 'fetch_webpage', 'more_tools'];
 
@@ -179,14 +186,102 @@ final class ToolRanker
         return array_values(array_filter(array_keys($set), static fn (string $t): bool => isset($have[$t]) && !in_array($t, self::IGNORED, true)));
     }
 
-    /** The declaration of the escape hatch. @return array<string, mixed> */
-    public static function moreToolsDeclaration(): array
+    /**
+     * Splits a targeted list in the tools sent in full and the ones only listed by name (loaded on request with more_tools): a tool is sent in full when it is
+     * in FULL_ALWAYS, in the user's top N, new (inside the grace period), or small (under INDEX_MIN chars); every other tool of the list is indexed.
+     * The user's own usage decides, so a tool moves up to the full list as soon as it is used.
+     *
+     * @param list<string>        $names  the targeted tool names
+     * @param array<string, int>  $ranks  tool → rank
+     * @param list<string>        $new    tools inside the grace period
+     * @param array<string, int>  $sizes  tool → declaration chars
+     * @return array{full: list<string>, indexed: list<string>}
+     */
+    public static function split(array $names, array $ranks, array $new, array $sizes, int $n = self::TARGET_N): array
     {
+        $full = [];
+        $idx  = [];
+        $isNew = array_flip($new);
+        foreach ($names as $t) {
+            $keep = in_array($t, self::FULL_ALWAYS, true) || ($ranks[$t] ?? PHP_INT_MAX) <= $n || isset($isNew[$t]) || ($sizes[$t] ?? 0) < self::INDEX_MIN;
+            if ($keep) {
+                $full[] = $t;
+            } else {
+                $idx[] = $t;
+            }
+        }
+
+        return ['full' => $full, 'indexed' => $idx];
+    }
+
+    /** One short line from a tool description: its first sentence(s) — at least 35 chars, so "Creates a ROUTINE" gets its second sentence — cut at a word boundary. */
+    public static function indexLine(string $description, int $max = self::INDEX_LINE): string
+    {
+        $d    = trim((string) preg_replace('/\s+/u', ' ', $description));
+        $parts = preg_split('/(?<=[.!?])(?<!incl\.)(?<!e\.g\.)(?<!i\.e\.)(?<!etc\.)(?<!ca\.)\s+(?=[A-ZÆØÅ"(\x27])/u', $d) ?: [$d];
+        $line = '';
+        foreach ($parts as $p) {
+            $line = $line === '' ? $p : $line . ' ' . $p;
+            if (mb_strlen($line) >= 35) {
+                break;
+            }
+        }
+        $line = rtrim($line, '.:');
+        if (mb_strlen($line) > $max) {
+            $line = mb_substr($line, 0, $max);
+            $cut  = mb_strrpos($line, ' ');
+            $line = rtrim($cut !== false && $cut > $max * 0.5 ? mb_substr($line, 0, $cut) : $line, ' ,;:-—(') . '…';
+        }
+
+        return $line;
+    }
+
+    /**
+     * The index of the tools that are not sent in full.
+     *
+     * @param list<string> $indexed
+     * @param array<string, string> $descriptions tool → its description
+     * @return array<string, string> tool → one line
+     */
+    public static function index(array $indexed, array $descriptions): array
+    {
+        $out = [];
+        foreach ($indexed as $t) {
+            if (isset($descriptions[$t])) {
+                $out[$t] = self::indexLine($descriptions[$t]);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The declaration of the escape hatch. With an index, it also lists the tools that are only named (load them by name); without, it is the plain unlock-everything.
+     *
+     * @param array<string, string> $index tool → one line
+     * @return array<string, mixed>
+     */
+    public static function moreToolsDeclaration(array $index = []): array
+    {
+        $desc = 'Your tool list is a SHORTLIST for this message. If none of your tools clearly fits what the user asked (a different area of the app: routines and their notifications, mail, location history, '
+            . 'bookkeeping, training, the home …), call this FIRST. Do NOT use a tool that only looks similar (above all: never change a setting the user did not ask about), and do not say you cannot do it.';
+        $props = ['need' => ['type' => 'string', 'description' => 'What you want to do, in a few words.']];
+        if ($index !== []) {
+            $lines = [];
+            foreach ($index as $tool => $line) {
+                $lines[] = $tool . ' – ' . $line;
+            }
+            $desc .= ' These tools exist but are NOT loaded yet (you cannot call them until you load them): pass the ones you need in `names` and they are available from your next step, with their full instructions; '
+                . 'without `names` EVERY tool is unlocked. Load them whenever the request fits one — never refuse or guess a tool. ' . implode('; ', $lines) . '.';
+            $props['names'] = ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Names of the not-yet-loaded tools to load (from the list in this description).'];
+        } else {
+            $desc .= ' It unlocks every tool for the rest of this turn.';
+        }
+
         return [
             'name'        => self::MORE_TOOLS,
-            'description' => 'Your tool list is a SHORTLIST for this message. If none of your tools clearly fits what the user asked (a different area of the app: routines and their notifications, mail, location history, '
-                . 'bookkeeping, training, the home …), call this FIRST — it unlocks every tool for the rest of this turn. Do NOT use a tool that only looks similar (above all: never change a setting the user did not ask about), and do not say you cannot do it.',
-            'parameters'  => ['type' => 'object', 'properties' => ['need' => ['type' => 'string', 'description' => 'What you want to do, in a few words.']], 'required' => []],
+            'description' => $desc,
+            'parameters'  => ['type' => 'object', 'properties' => $props, 'required' => []],
         ];
     }
 

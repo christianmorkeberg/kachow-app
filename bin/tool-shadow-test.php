@@ -149,6 +149,57 @@ $called2 = json_decode((string) $db->query('SELECT called FROM tool_shadow_log O
 check('the shadow does not judge more_tools itself', !in_array('more_tools', array_column($called2, 'tool'), true));
 $db->exec("INSERT OR REPLACE INTO app_flags (flag_key, flag_value) VALUES ('tool_targeting', 'off')");
 
+echo "5b) indexed list: rarely used tools of a matched area are only named, and loaded by name\n";
+$sizesI = ['a' => 5000, 'b' => 5000, 'c' => 5000, 'small' => 300, 'newbie' => 5000, 'remember_about_me' => 5000];
+$sp = ToolRanker::split(['a', 'b', 'c', 'small', 'newbie', 'remember_about_me'], ['a' => 1, 'b' => 31], ['newbie'], $sizesI);
+check('split: top N, new, small and the always-full tools stay in full; the rest is indexed', $sp['full'] === ['a', 'small', 'newbie', 'remember_about_me'] && $sp['indexed'] === ['b', 'c'], json_encode($sp));
+check('indexLine: first sentence, at least 35 chars (a short one gets the next), cut at a word boundary', ToolRanker::indexLine('Creates a ROUTINE. Something the assistant does when the user says a phrase, with steps.') === 'Creates a ROUTINE. Something the assistant does when the user says a phrase, with steps'
+    && ToolRanker::indexLine('Gets the price per kWh (kr incl. VAT: spot). More.') === 'Gets the price per kWh (kr incl. VAT: spot)'
+    && mb_strlen(ToolRanker::indexLine(str_repeat('word ', 60))) <= ToolRanker::INDEX_LINE + 1);
+$decl = ToolRanker::moreToolsDeclaration(['b' => 'Does B', 'c' => 'Does C']);
+check('more_tools lists the indexed tools and takes names; without an index it is the plain unlock', str_contains($decl['description'], 'b – Does B; c – Does C') && isset($decl['parameters']['properties']['names'])
+    && !isset(ToolRanker::moreToolsDeclaration()['parameters']['properties']['names']));
+// in the loop: a heavy shopping tool nobody has used is indexed; the model loads it by name and then calls it
+$heavy = new class implements Tool {
+    public function name(): string { return 'rename_shopping_list'; }
+    public function description(): string { return 'Renames a shopping list. ' . str_repeat('Use it when the user wants another name on a list. ', 30); }
+    public function parameters(): array { return ['type' => 'object', 'properties' => ['name' => ['type' => 'string']]]; }
+    public function execute(array $arguments, int $userId): array { return ['renamed' => $arguments['name'] ?? null]; }
+};
+$registryI = new ToolRegistry();
+$registryI->register($lists);
+$registryI->register($weather);
+$registryI->register($heavy);
+$db->exec("INSERT OR REPLACE INTO app_flags (flag_key, flag_value) VALUES ('tool_targeting', 'on')");
+$db->exec('DELETE FROM tool_first_seen');
+$db->exec('DELETE FROM tool_call_log');
+$run = function (array $script, string $msg) use ($registryI, $db): array {
+    $db->exec('DELETE FROM tool_call_log');   // each run starts with no usage history (a tool used in an earlier run would rank into the full list — as designed)
+    $payloads = []; $k = 0;
+    $client = new GeminiClient('k', ['m1'], function (string $u, array $payload) use (&$k, $script, &$payloads): array {
+        $payloads[] = $payload['tools'][0]['function_declarations'] ?? [];
+        return [200, json_encode($script[min($k++, count($script) - 1)])];
+    });
+    $loop  = new AssistantLoop($client, $registryI, new Conversations($db), wideTools: true);
+    $reply = $loop->handle(9, (new Conversations($db))->start(9), $msg);
+    return [$reply, $payloads, $loop];
+};
+$fc = fn (string $name, array $args) => ['candidates' => [['content' => ['role' => 'model', 'parts' => [['functionCall' => ['name' => $name, 'args' => $args]]]], 'finishReason' => 'STOP']]];
+$say = fn (string $t) => ['candidates' => [['content' => ['role' => 'model', 'parts' => [['text' => $t]]], 'finishReason' => 'STOP']]];
+$names = fn (array $decls): array => array_column($decls, 'name');
+$moreDesc = fn (array $decls): string => (string) (array_column($decls, 'description', 'name')['more_tools'] ?? '');
+[$r, $pl] = $run([$fc('more_tools', ['names' => ['rename_shopping_list'], 'need' => 'rename the list']), $fc('rename_shopping_list', ['name' => 'Groceries']), $say('Renamed.')], 'put milk on the list');
+check('round 1: the used tool is in full, the heavy unused one is only in the more_tools index', in_array('add_to_shopping_list', $names($pl[0]), true) && !in_array('rename_shopping_list', $names($pl[0]), true)
+    && str_contains($moreDesc($pl[0]), 'rename_shopping_list – Renames a shopping list'), json_encode($names($pl[0])));
+check('round 2: only the named tool was added (the shortlist stays, more_tools stays, the index is empty now)', in_array('rename_shopping_list', $names($pl[1]), true) && !in_array('get_current_weather', $names($pl[1]), true)
+    && in_array('more_tools', $names($pl[1]), true) && !str_contains($moreDesc($pl[1]), 'rename_shopping_list –'), json_encode($names($pl[1])));
+check('the turn finishes and the diagnostics name the loaded tool', $r === 'Renamed.');
+[$r, $pl, $lp] = $run([$fc('rename_shopping_list', ['name' => 'X']), $fc('rename_shopping_list', ['name' => 'X']), $say('Done.')], 'put milk on the list');
+check('calling an indexed tool before loading it loads it and asks for the call again (no unknown-tool error)', in_array('rename_shopping_list', $names($pl[1]), true) && $r === 'Done.' && str_contains((string) ($lp->lastDiagnostics()['more_tools'] ?? ''), 'called before loaded'), json_encode($lp->lastDiagnostics()['more_tools'] ?? null));
+[$r, $pl] = $run([$fc('more_tools', ['names' => ['no_such_tool']]), $fc('more_tools', ['need' => 'weather']), $say('Ok.')], 'put milk on the list');
+check('unknown names change nothing and point back to the index; more_tools without names still unlocks everything', !in_array('rename_shopping_list', $names($pl[1]), true) && in_array('get_current_weather', $names($pl[2]), true) && in_array('rename_shopping_list', $names($pl[2]), true) && !in_array('more_tools', $names($pl[2]), true));
+$db->exec("INSERT OR REPLACE INTO app_flags (flag_key, flag_value) VALUES ('tool_targeting', 'off')");
+
 echo "6) what fills the targeted list (parts)\n";
 $sizesP = ['c1' => 100, 'm1' => 50, 'm2' => 70, 'n1' => 20, 'r1' => 10, 'r2' => 5, 'r31' => 999];
 $planP  = ['core' => ['c1'], 'matched' => ['m1', 'm2', 'c1'], 'new' => ['n1', 'm1']];

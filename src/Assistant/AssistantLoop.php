@@ -674,12 +674,30 @@ final class AssistantLoop
                 $td0 = microtime(true);
                 $this->progress('tools', (string) $call['name'], 'running');
                 if ($this->targeted && (string) $call['name'] === ToolRanker::MORE_TOOLS) {
-                    // The shortlist was not enough: every tool from the next round on (the web tools stay as the consent rule left them).
-                    $webKeep = array_values(array_filter($declarations, static fn (array $d): bool => WebSafety::isWebTool((string) ($d['name'] ?? ''))));
-                    $declarations = array_merge(array_values(array_filter($this->tools->declarations(), static fn (array $d): bool => !WebSafety::isWebTool((string) ($d['name'] ?? '')))), $webKeep);
-                    $this->targeted = false;
-                    $this->lastDiagnostics['more_tools'] = mb_substr((string) ($call['args']['need'] ?? ''), 0, 200);
-                    $result = ['ok' => true, 'note' => 'Every tool is now available. Continue with the request.'];
+                    $asked = array_values(array_filter(array_map('strval', (array) ($call['args']['names'] ?? [])), static fn (string $n): bool => $n !== ''));
+                    $load  = array_values(array_filter($asked, fn (string $n): bool => isset($this->indexedTools[$n])));
+                    if ($asked !== [] && $load !== []) {
+                        // Named tools from the index: only those join the list (the shortlist stays), with their full declarations.
+                        $declarations = $this->loadIndexed($declarations, $load);
+                        $this->lastDiagnostics['more_tools'] = mb_substr('load: ' . implode(', ', $load) . ((string) ($call['args']['need'] ?? '') !== '' ? ' — ' . (string) $call['args']['need'] : ''), 0, 200);
+                        $result = ['ok' => true, 'note' => 'Loaded: ' . implode(', ', $load) . '. Call them now with the full arguments.'
+                            . (count($load) < count($asked) ? ' Not found / already loaded: ' . implode(', ', array_diff($asked, $load)) . '.' : '')];
+                    } elseif ($asked !== []) {
+                        $result = ['ok' => false, 'note' => 'None of those names is in the not-yet-loaded list (' . implode(', ', array_keys($this->indexedTools)) . '). If the tool you want is not there, call more_tools without names to unlock every tool.'];
+                    } else {
+                        // No names: the shortlist was not enough: every tool from the next round on (the web tools stay as the consent rule left them).
+                        $webKeep = array_values(array_filter($declarations, static fn (array $d): bool => WebSafety::isWebTool((string) ($d['name'] ?? ''))));
+                        $declarations = array_merge(array_values(array_filter($this->tools->declarations(), static fn (array $d): bool => !WebSafety::isWebTool((string) ($d['name'] ?? '')))), $webKeep);
+                        $this->targeted     = false;
+                        $this->indexedTools = [];
+                        $this->lastDiagnostics['more_tools'] = mb_substr((string) ($call['args']['need'] ?? ''), 0, 200);
+                        $result = ['ok' => true, 'note' => 'Every tool is now available. Continue with the request.'];
+                    }
+                } elseif ($this->targeted && isset($this->indexedTools[(string) $call['name']])) {
+                    // The model called a tool that is only in the index: load it and ask for the call again instead of failing with "unknown tool".
+                    $declarations = $this->loadIndexed($declarations, [(string) $call['name']]);
+                    $this->lastDiagnostics['more_tools'] = mb_substr('load: ' . (string) $call['name'] . ' (called before loaded)', 0, 200);
+                    $result = ['ok' => false, 'note' => (string) $call['name'] . ' was not loaded yet — it is now. Call it again with the same arguments.'];
                 } elseif ($webRead && !WebSafety::allowedAfterWeb((string) $call['name'])) {
                     // Web content was read earlier this turn: no acting on it (see WebSafety).
                     $result = WebSafety::blockedResult((string) $call['name']);
@@ -830,10 +848,36 @@ final class AssistantLoop
      * (external APIs), and everything else (buildContents, DB, our code). The last
      * Gemini call's network split (conn/tls/think) shows distance-to-Google vs model.
      */
-    /** @var array{user:int, plan:array<string, mixed>, ranks:array<string, int>, parts:array<string, mixed>}|null this turn's would-be targeted tool list (shadow mode) */
+    /** @var array{user:int, plan:array<string, mixed>, ranks:array<string, int>, sizes?:array<string, int>, parts:array<string, mixed>}|null this turn's would-be targeted tool list (shadow mode) */
     private ?array $shadowPlan = null;
     /** @var bool this turn runs on the targeted tool list (so `more_tools` is on offer and answered by the loop) */
     private bool $targeted = false;
+    /** @var array<string, array<string, mixed>> tools of a targeted list that are only listed by name (declaration by tool name); `more_tools` loads them */
+    private array $indexedTools = [];
+
+    /**
+     * Adds the full declarations of indexed tools to this turn's list and takes them off the index (the index in `more_tools` shrinks with them).
+     *
+     * @param list<array<string, mixed>> $declarations
+     * @param list<string> $names
+     * @return list<array<string, mixed>>
+     */
+    private function loadIndexed(array $declarations, array $names): array
+    {
+        $index = [];
+        foreach ($names as $n) {
+            $declarations[] = $this->indexedTools[$n];
+            unset($this->indexedTools[$n]);
+        }
+        foreach ($declarations as $i => $d) {
+            if ((string) ($d['name'] ?? '') === ToolRanker::MORE_TOOLS) {
+                $left = ToolRanker::index(array_keys($this->indexedTools), array_map(static fn (array $x): string => (string) ($x['description'] ?? ''), $this->indexedTools));
+                $declarations[$i] = ToolRanker::moreToolsDeclaration($left);
+            }
+        }
+
+        return array_values($declarations);
+    }
 
     /**
      * The targeted tool list this turn would have had (see ToolRanker). Best effort: null when the shadow tables are not there yet or anything fails.
@@ -856,7 +900,7 @@ final class AssistantLoop
             $ranks  = ToolRanker::ranks(ToolRanker::scores($shadow->callsFor($userId, $now), $now));
             $plan   = ToolRanker::plan($sizes, ToolSelector::toolsFor($ruleGroups), $ranks, $shadow->firstSeen(array_keys($sizes), $now), $now);
 
-            return ['user' => $userId, 'plan' => $plan, 'ranks' => $ranks, 'parts' => ToolRanker::parts($plan, $ranks, $sizes, ToolSelector::groupTools($ruleGroups))];
+            return ['user' => $userId, 'plan' => $plan, 'ranks' => $ranks, 'sizes' => $sizes, 'parts' => ToolRanker::parts($plan, $ranks, $sizes, ToolSelector::groupTools($ruleGroups))];
         } catch (Throwable $e) {
             error_log('tool shadow plan: ' . $e->getMessage());
 
@@ -1080,8 +1124,9 @@ final class AssistantLoop
         }
         // Tool targeting, SHADOW mode (ToolRanker): with the full list on the table, work out — BEFORE any tool runs, so this turn's calls cannot rank
         // themselves — which tools a targeted list would have held; after the turn, recordShadow() checks the tools really called against it. Changes nothing.
-        $this->shadowPlan = null;
-        $this->targeted   = false;
+        $this->shadowPlan   = null;
+        $this->targeted     = false;
+        $this->indexedTools = [];
         if ($wideTools && !$hasImage && $this->toolSubset === null) {
             $this->shadowPlan = $this->planShadow($userId, $ruleGroups);
             // Tool targeting, LIVE (flag `tool_targeting`, off by default): send the targeted list instead of every tool — matched areas + core + new + the user's top N — plus
@@ -1090,8 +1135,19 @@ final class AssistantLoop
                 $all     = $this->tools->declarations();
                 $names   = ToolRanker::targeted($this->shadowPlan['plan'], $this->shadowPlan['ranks'], array_map(static fn (array $d): string => (string) ($d['name'] ?? ''), $all));
                 $webKeep = array_values(array_filter($declarations, static fn (array $d): bool => WebSafety::isWebTool((string) ($d['name'] ?? ''))));   // the consent-gated web tools already decided above
-                $declarations = array_merge(ToolSelector::only($all, $names), [ToolRanker::moreToolsDeclaration()], $webKeep);
-                $groups       = ['TARGETED (' . (count($declarations) - count($webKeep) - 1) . ' tools)'];
+                // Indexed list: the rarely used tools of the matched areas are only named (one line each, in `more_tools`); the model loads the ones it needs by name.
+                $split   = ToolRanker::split($names, $this->shadowPlan['ranks'], $this->shadowPlan['plan']['new'] ?? [], $this->shadowPlan['sizes'] ?? []);
+                $byName  = [];
+                foreach ($all as $d) {
+                    $byName[(string) ($d['name'] ?? '')] = $d;
+                }
+                $this->indexedTools = [];
+                foreach ($split['indexed'] as $t) {
+                    $this->indexedTools[$t] = $byName[$t];
+                }
+                $index = ToolRanker::index($split['indexed'], array_map(static fn (array $d): string => (string) ($d['description'] ?? ''), $this->indexedTools));
+                $declarations = array_merge(ToolSelector::only($all, $split['full']), [ToolRanker::moreToolsDeclaration($index)], $webKeep);
+                $groups       = ['TARGETED (' . (count($declarations) - count($webKeep) - 1) . ' tools' . ($index !== [] ? ' + ' . count($index) . ' indexed' : '') . ')'];
                 $this->targeted = true;
             }
         }
