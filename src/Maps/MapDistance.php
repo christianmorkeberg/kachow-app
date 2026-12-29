@@ -22,8 +22,8 @@ use RuntimeException;
  */
 final class MapDistance
 {
-    private const GEOCODE   = 'https://api.openrouteservice.org/geocode/search';
-    private const DIRECTIONS = 'https://api.openrouteservice.org/v2/directions/driving-car';
+    private const GEOCODE   = 'https://api.heigit.org/pelias/v1/search';   // was api.openrouteservice.org/geocode/search (host removed 2026-11-24)
+    private const DIRECTIONS = 'https://api.heigit.org/openrouteservice/v2/directions/driving-car';   // was api.openrouteservice.org/v2/directions/driving-car
 
     /** @var callable(string):array{0:int,1:string} */
     private $transport;
