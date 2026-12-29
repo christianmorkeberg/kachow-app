@@ -69,6 +69,40 @@ final class PlugPrices
     }
 
     /**
+     * The FORECAST all-in price for the hours the published prices do not cover yet (typically tomorrow before the ~13:00 auction), up to the end of tomorrow (Danish midnight):
+     * [[ts, kr/kWh], …] after the last published hour. Empty when everything up to then is published, no forecast is set up, or the service fails (logged) — the card just has no forecast.
+     *
+     * @param array<int,float> $published kr/kWh by UTC hour (PlugPrices::map)
+     *
+     * @return list<array{0:int,1:float}>
+     */
+    public static function forecast(PowerPrices $prices, ?\App\Energy\SpotForecast $forecast, array $published, int $now): array
+    {
+        if ($forecast === null) {
+            return [];
+        }
+        $nowH  = (int) (floor($now / 3600) * 3600);
+        $last  = $published === [] ? $nowH - 3600 : max(array_keys($published));
+        $end   = (new DateTimeImmutable('@' . $now))->setTimezone(new \DateTimeZone(PowerPrices::TZ))->modify('midnight +2 days')->getTimestamp();   // exclusive: tomorrow 24:00
+        if ($last >= $end - 3600) {
+            return [];
+        }
+        try {
+            $spot = array_values(array_filter($forecast->hours(), static fn (array $r): bool => $r['ts'] > $last && $r['ts'] >= $nowH && $r['ts'] < $end));
+            $out  = [];
+            foreach ($prices->forecastAllIn($spot) as $r) {
+                $out[] = [$r['ts'], $r['total']];
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            error_log('plug price forecast unavailable: ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
      * kr/kWh by UTC hour for [from, to). Refetched sooner when the cached prices stop short of the hour being asked about. One retry on a timeout; a failure is logged and thrown.
      *
      * @return array<int,float>

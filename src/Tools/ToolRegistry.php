@@ -193,7 +193,7 @@ final class ToolRegistry
         $registry->register(new GetKioskSetup(new ApiTokens()));
         $registry->register(new GetPowerPrices(PowerPrices::standard()));
         $plugPower = new \App\Home\PlugPower();
-        $registry->register(new GetPlugPower($plugPower, PowerPrices::standard(), new \App\Home\PlugOwner($connections, $plugPower)));
+        $registry->register(new GetPlugPower($plugPower, PowerPrices::standard(), new \App\Home\PlugOwner($connections, $plugPower), \App\Energy\SpotForecast::fromEnv()));
         $registry->register(new NamePlug($plugPower, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new SetPlug($plugPower, \App\Tools\SetPlug::WAIT_SECONDS, new \App\Home\PlugOwner($connections, $plugPower)));
         $registry->register(new SetNotificationBanner(new \App\Data\NotificationPrefs()));

@@ -20,6 +20,8 @@ final class PowerPrices
     public const TZ = 'Europe/Copenhagen';
 
     private const VAT = 1.25;
+    /** The krone is pegged to the euro (±2.25 %): the fixed central rate turns a EUR/MWh forecast into DKK. */
+    public const EUR_DKK = 7.46;
 
     /** Energinet's GLN in the price list, and the codes for the per-kWh charges we add. */
     private const ENERGINET_GLN  = '5790000432752';
@@ -156,6 +158,37 @@ final class PowerPrices
         }
 
         return ['hours' => $hours, 'incomplete' => $incomplete];
+    }
+
+    /**
+     * The all-in price (kr/kWh incl. VAT, same sum as hours()) for FORECAST spot prices: [{ts (UTC hour), total}]. An hour whose tariffs are not known (grid or tax) is left out.
+     *
+     * @param list<array{ts:int, eur_mwh:float}> $spot
+     *
+     * @return list<array{ts:int, total:float}>
+     */
+    public function forecastAllIn(array $spot): array
+    {
+        if ($spot === []) {
+            return [];
+        }
+        $grid = $this->api->priceList($this->gridGln, [$this->gridCode]);
+        $ener = $this->api->priceList(self::ENERGINET_GLN, [self::SYSTEM_TARIFF, self::TRANSMISSION, self::ELECTRICITY_TAX]);
+        $out  = [];
+        foreach ($spot as $row) {
+            $local = (new DateTimeImmutable('@' . $row['ts']))->setTimezone($this->tz);
+            $stamp = $local->format('Y-m-d\TH:i:s');
+            $slot  = (int) $local->format('G');
+            $g     = $this->rate($grid, $this->gridCode, $stamp, $slot);
+            $tax   = $this->rate($ener, self::ELECTRICITY_TAX, $stamp, $slot);
+            $en    = ($this->rate($ener, self::SYSTEM_TARIFF, $stamp, $slot) ?? 0.0) + ($this->rate($ener, self::TRANSMISSION, $stamp, $slot) ?? 0.0);
+            if ($g === null || $tax === null || $en <= 0.0) {
+                continue;
+            }
+            $out[] = ['ts' => $row['ts'], 'total' => round(($row['eur_mwh'] * self::EUR_DKK / 1000.0 + $g + $en + $tax + $this->supplierMarkup) * self::VAT, 3)];
+        }
+
+        return $out;
     }
 
     /**

@@ -59,6 +59,37 @@ check('average per quarter of the day (10:15 = 41) over the quarters BEFORE this
     && $sum['quarters'] === [[90000, 9.0], [91000, 5.0]], json_encode($sum));
 check('nothing older than the window counts', \App\Home\PlugPrices::quarterSummary($rows, 90500, 0)['avg'] === []);
 
+echo "1c) the spot FORECAST (spotforecast.eu): parsed, turned into the same all-in price, and used only after the last published hour, up to tomorrow midnight\n";
+$pt = static fn (string $z, float $v): array => ['start' => $z, 'value' => $v, 'p10' => $v - 10, 'p90' => $v + 10, 'origin' => 'forecast'];
+$fcRows = [];
+for ($i = 0; $i < 48; $i++) { $fcRows[] = $pt((new DateTimeImmutable('2026-10-30T05:00:00Z'))->modify("+$i hours")->format('Y-m-d\TH:i:s\Z'), 100.0); }   // 05:00Z today+1 … for 48 h
+$calls = []; $fcDir = sys_get_temp_dir() . '/kachow-fc-test-' . getmypid(); @mkdir($fcDir);
+$fcTransport = static function (string $url, array $headers) use (&$calls, $fcRows): array { $calls[] = [$url, $headers]; return [200, json_encode(['zone' => 'DK2', 'unit' => 'EUR/MWh', 'resolution' => 'PT60M', 'points' => $fcRows])]; };
+$fc = new \App\Energy\SpotForecast('sf_test_token', 'DK2', $fcTransport, $fcDir);
+$hrs = $fc->hours();
+check('48 hourly forecast points, the request names zone DK2 and EUR/MWh and sends the token as a Bearer header (never in the URL)', count($hrs) === 48 && str_contains($calls[0][0], 'zone=DK2') && str_contains($calls[0][0], urlencode('EUR/MWh'))
+    && !str_contains($calls[0][0], 'sf_test_token') && in_array('Authorization: Bearer sf_test_token', $calls[0][1], true));
+$fc->hours();
+check('a second call within the hour comes from the cache', count($calls) === 1);
+check('15-minute points are averaged per UTC hour; EUR/kWh is converted; a unit that is not EUR is refused; junk points are skipped',
+    \App\Energy\SpotForecast::parse(['unit' => 'EUR/MWh', 'points' => [$pt('2026-10-30T05:00:00Z', 100.0), $pt('2026-10-30T05:15:00Z', 200.0), ['start' => 'junk', 'value' => 5], ['start' => '2026-10-30T06:00:00Z', 'value' => 'x']]]) === [['ts' => 1793336400, 'eur_mwh' => 150.0]]
+    && \App\Energy\SpotForecast::parse(['unit' => 'EUR/kWh', 'points' => [$pt('2026-10-30T05:00:00Z', 0.1)]])[0]['eur_mwh'] === 100.0);
+$refused = false; try { \App\Energy\SpotForecast::parse(['unit' => 'ct/kWh', 'points' => [$pt('2026-10-30T05:00:00Z', 1.0)]]); } catch (\RuntimeException $e) { $refused = true; }
+check('ct/kWh answer is refused (better no forecast than a wrong one)', $refused);
+$all = $svc->forecastAllIn([['ts' => (int) (new DateTimeImmutable('2026-10-30T06:00:00Z'))->getTimestamp(), 'eur_mwh' => 100.0]]);
+// 07:00 DK: spot 100 EUR/MWh x 7.46 = 0.746 kr + grid 0.20 + energinet 0.11 + tax 0.01 = 1.066 x 1.25 = 1.3325
+check('forecast all-in = (spot x 7.46 + tariffs + tax) x VAT, the same sum as the published prices', count($all) === 1 && abs($all[0]['total'] - 1.3325) < 0.002, json_encode($all));
+$published = []; foreach ($res['hours'] as $h) { $published[(int) $h['ts']] = (float) $h['total']; }   // 18:00 DK today … 06:00 DK tomorrow
+$nowTs = (int) $now->getTimestamp();
+$fcard = \App\Home\PlugPrices::forecast($svc, $fc, $published, $nowTs);
+$lastPub = max(array_keys($published));
+check('forecast starts right after the last published hour', ($fcard[0][0] ?? 0) === $lastPub + 3600, json_encode($fcard[0] ?? null) . ' vs ' . $lastPub);
+check('and ends at tomorrow midnight Danish time (23:00Z): the last hour is 22:00Z, nothing after', end($fcard)[0] === (int) (new DateTimeImmutable('2026-10-30T22:00:00Z'))->getTimestamp(), json_encode(end($fcard)));
+check('no forecast set up → none; everything already published → none', \App\Home\PlugPrices::forecast($svc, null, $published, $nowTs) === [] && \App\Home\PlugPrices::forecast($svc, $fc, $published + [(int) (new DateTimeImmutable('2026-10-30T22:00:00Z'))->getTimestamp() => 1.0], $nowTs) === []);
+$down = new \App\Energy\SpotForecast('t', 'DK2', static fn (): array => [503, 'down'], $fcDir . '-none');
+check('the service failing is not an error for the card: no forecast', \App\Home\PlugPrices::forecast($svc, $down, $published, $nowTs) === []);
+array_map('unlink', glob($fcDir . '/*') ?: []); @rmdir($fcDir);
+
 echo "2) cheapest window\n";
 $w = PowerPrices::cheapestWindow($res['hours'], 2);
 check('2h window = cheap spot + cheap night tariff (00:00)', $w !== null && $res['hours'][$w['index']]['start'] === '2026-10-30T00:00', json_encode($w));
