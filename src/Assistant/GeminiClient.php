@@ -34,8 +34,8 @@ final class GeminiClient
         // tasks that don't need deep reasoning, and thinking dominates the response
         // latency, so a low budget is much faster. null = leave the model default;
         // 0 = thinking off; N>0 = token cap; -1 = dynamic. Set via GEMINI_THINKING_BUDGET.
-        // Superseded by $thinkingLevel when that's set — Google is retiring numeric
-        // budgets in favor of a coarse level ("minimal"/"low"/"medium"/"high").
+        // On Gemini 3+ it is sent as a thinkingLevel instead (Google no longer
+        // accepts numeric budgets there; see thinkingFor); $thinkingLevel wins when both are set.
         private ?int $thinkingBudget = null,
         private ?string $thinkingLevel = null,
         // Called after every answered call with (purpose, model, usage tokens): fromEnv() wires it to the usage log; tests leave it out.
@@ -44,6 +44,31 @@ final class GeminiClient
     ) {
         $this->models = self::normalizeModels($models);
         $this->transport = $transport ?? [$this, 'curlTransport'];
+    }
+
+    /**
+     * The thinking field for one model: a thinkingLevel for Gemini 3 and later, a thinkingBudget for older models. A level set in the env wins over a budget;
+     * when only the other kind is set it is translated (budget → level: 0 minimal, ≤ 1024 low, ≤ 8192 medium, more high; level → budget: minimal 0, low 512,
+     * medium 2048, high dynamic). A dynamic budget (-1) means the model's own default: nothing is sent to a level model.
+     *
+     * @return array<string, int|string>
+     */
+    public static function thinkingFor(string $model, ?string $level, ?int $budget): array
+    {
+        $level = $level !== null ? strtolower(trim($level)) : null;
+        $level = in_array($level, ['minimal', 'low', 'medium', 'high'], true) ? $level : null;
+        if (preg_match('/^gemini-(\d+)/', $model, $m) === 1 && (int) $m[1] >= 3) {
+            if ($level === null && $budget !== null && $budget >= 0) {
+                $level = $budget === 0 ? 'minimal' : ($budget <= 1024 ? 'low' : ($budget <= 8192 ? 'medium' : 'high'));
+            }
+
+            return $level !== null ? ['thinkingLevel' => $level] : [];
+        }
+        if ($budget === null && $level !== null) {
+            $budget = ['minimal' => 0, 'low' => 512, 'medium' => 2048, 'high' => -1][$level];
+        }
+
+        return $budget !== null ? ['thinkingBudget' => $budget] : [];
     }
 
     public static function fromEnv(?callable $transport = null, string $purpose = 'chat'): self
@@ -112,20 +137,12 @@ final class GeminiClient
         // No sampling overrides (temperature/top_p/top_k) — Gemini has ignored custom
         // values since 3.6-flash, and upcoming models reject them outright.
         $genConfig = $generationConfig ?? [];
-        // Apply the configured thinking level/budget, preserving any thinkingConfig
-        // keys (e.g. includeThoughts) the caller already set. thinkingLevel wins when
-        // both are configured — it's the field Google is moving to; thinkingBudget is
-        // the legacy numeric cap, still needed for models that don't support levels.
-        if ($this->thinkingLevel !== null) {
-            $genConfig['thinkingConfig'] = array_merge(
-                $genConfig['thinkingConfig'] ?? [],
-                ['thinkingLevel' => $this->thinkingLevel]
-            );
-        } elseif ($this->thinkingBudget !== null) {
-            $genConfig['thinkingConfig'] = array_merge(
-                $genConfig['thinkingConfig'] ?? [],
-                ['thinkingBudget' => $this->thinkingBudget]
-            );
+        // Apply the configured thinking control, preserving any thinkingConfig keys (e.g. includeThoughts) the caller already set. Gemini 3+ models take a
+        // thinkingLevel (and will REJECT thinkingBudget, 400 INVALID_ARGUMENT, from the next model generation); older models (2.5) only know the numeric budget.
+        // So the field follows the model, each translated from whichever the env sets (see thinkingFor).
+        $thinking = self::thinkingFor($model, $this->thinkingLevel, $this->thinkingBudget);
+        if ($thinking !== []) {
+            $genConfig['thinkingConfig'] = array_merge($genConfig['thinkingConfig'] ?? [], $thinking);
         }
 
         $payload = ['contents' => $contents];

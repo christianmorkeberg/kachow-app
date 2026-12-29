@@ -39,12 +39,19 @@ $client->generate([['role' => 'user', 'parts' => [['text' => 'hi']]]]);
 check('no temperature key sent', !isset($payload['generationConfig']['temperature']), json_encode($payload));
 check('generationConfig key omitted when nothing to configure', !array_key_exists('generationConfig', $payload), json_encode($payload));
 
-echo "2) thinking_budget set -> sent as thinkingConfig.thinkingBudget, no temperature\n";
+echo "2) thinking_budget set -> Gemini 3 gets it as a thinkingLevel (never a budget), 2.5 as a budget, no temperature\n";
 $payload = null;
 $client = new GeminiClient('k', ['gemini-3.6-flash'], capturingTransport($payload), 512);
 $client->generate([['role' => 'user', 'parts' => [['text' => 'hi']]]]);
-check('thinkingBudget sent', ($payload['generationConfig']['thinkingConfig']['thinkingBudget'] ?? null) === 512, json_encode($payload));
-check('no thinkingLevel key when only budget set', !isset($payload['generationConfig']['thinkingConfig']['thinkingLevel']), json_encode($payload));
+check('budget 512 on gemini-3.6-flash → thinkingLevel low', ($payload['generationConfig']['thinkingConfig']['thinkingLevel'] ?? null) === 'low', json_encode($payload));
+check('no thinkingBudget sent to a Gemini 3 model (it would be rejected)', !isset($payload['generationConfig']['thinkingConfig']['thinkingBudget']), json_encode($payload));
+check('translation: 0 → minimal, 256 → low, 4096 → medium, 20000 → high, -1 → model default',
+    GeminiClient::thinkingFor('gemini-3.6-flash', null, 0) === ['thinkingLevel' => 'minimal'] && GeminiClient::thinkingFor('gemini-3.1-flash-lite', null, 256) === ['thinkingLevel' => 'low']
+    && GeminiClient::thinkingFor('gemini-3.6-flash', null, 4096) === ['thinkingLevel' => 'medium'] && GeminiClient::thinkingFor('gemini-3.6-flash', null, 20000) === ['thinkingLevel' => 'high']
+    && GeminiClient::thinkingFor('gemini-3.6-flash', null, -1) === [] && GeminiClient::thinkingFor('gemini-3.6-flash', null, null) === []);
+check('gemini-2.5-flash keeps the numeric budget, and a level is translated for it', GeminiClient::thinkingFor('gemini-2.5-flash', null, 256) === ['thinkingBudget' => 256]
+    && GeminiClient::thinkingFor('gemini-2.5-flash', 'low', null) === ['thinkingBudget' => 512] && GeminiClient::thinkingFor('gemini-2.5-flash', 'low', 100) === ['thinkingBudget' => 100]);
+check('a level set in the env wins over a budget on a Gemini 3 model; a bad level is ignored', GeminiClient::thinkingFor('gemini-3.6-flash', 'medium', 256) === ['thinkingLevel' => 'medium'] && GeminiClient::thinkingFor('gemini-3.6-flash', 'turbo', 256) === ['thinkingLevel' => 'low']);
 check('no temperature/top_p/top_k anywhere', !isset($payload['generationConfig']['temperature'])
     && !isset($payload['generationConfig']['top_p']) && !isset($payload['generationConfig']['top_k']), json_encode($payload));
 
@@ -61,7 +68,7 @@ $payload = null;
 $client = new GeminiClient('k', ['gemini-3.6-flash'], capturingTransport($payload), 512);
 $client->generate([['role' => 'user', 'parts' => [['text' => 'hi']]]], [], null, null, ['thinkingConfig' => ['includeThoughts' => true]]);
 check('includeThoughts preserved', ($payload['generationConfig']['thinkingConfig']['includeThoughts'] ?? null) === true, json_encode($payload));
-check('thinkingBudget still merged in alongside it', ($payload['generationConfig']['thinkingConfig']['thinkingBudget'] ?? null) === 512, json_encode($payload));
+check('the thinking level still merged in alongside it', ($payload['generationConfig']['thinkingConfig']['thinkingLevel'] ?? null) === 'low', json_encode($payload));
 
 echo "5) fromEnv() reads GEMINI_THINKING_LEVEL and GEMINI_THINKING_BUDGET, no GEMINI_TEMPERATURE support\n";
 $prevKey = $_ENV['GEMINI_API_KEY'] ?? null;

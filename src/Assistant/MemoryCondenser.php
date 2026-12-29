@@ -75,7 +75,6 @@ final class MemoryCondenser
                 self::SYSTEM,
                 $cheapest,
                 [
-                    'temperature'      => 0.1, // deterministic; this is a judgement task, not a creative one
                     'responseMimeType' => 'application/json',
                     'responseSchema'   => [
                         'type'       => 'OBJECT',
