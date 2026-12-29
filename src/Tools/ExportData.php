@@ -47,14 +47,14 @@ final class ExportData implements Tool
 
     public function description(): string
     {
-        return 'Exports the data one of the read tools returns as a download the user can send on: a CSV (spreadsheet) and a printable page (open it, '
-            . 'then print / save as PDF). Say WHICH read tool (source) and the SAME arguments you would give it to fetch that data (args — dates, '
-            . 'place, category …). Use for "export / download / send me / make a file of …" for work hours, the work log, expenses, income, mileage, trips, '
-            . 'workouts, calendar, vinyls, books, wishlist, shopping list, and the thermostat probe raw samples (source get_thermostat_probe, args {hours} — every sample as a row). For a TIMESHEET ("timeseddel", hours per day for a customer) use source '
-            . 'get_work_hours with layout "timesheet" (place = the workplace / customer; break_minutes when a lunch break was deducted on the invoice; round_minutes only if asked). Returns the links and what '
-            . 'is in the file — a preview card with PDF / CSV buttons is shown to the user, so just say in one line what it contains (do not paste the links). To EMAIL it, call draft_email / send_email with attach_export_url = the pdf_url from this result (or csv_url). Almost everything is OPTIONAL — build exactly what the user describes: rename headings (labels), '
-            . 'pick/reorder columns, filter rows (where), add a calculated column (calc, e.g. minutes → hours × rate), sort, group by a column or by day/week/month '
-            . 'with sums, a total row, extra header lines (customer, sender, period …), a footer note, a signature line. For a timesheet you can also CHANGE or DELETE the automatic lines (name, customer, workplace, period — via header), rename their labels, and remove the heading and the automatic notes. When the user wants something changed or removed, do it with these options; never say it is not possible. Sources: ' . implode(', ', self::SOURCES) . '.';
+        return 'Exports what a read tool returns as a download: a CSV and a printable page (open it, then print / save as PDF). Give the read tool (source) and the SAME '
+            . 'arguments you would give it to fetch the data (args — dates, place, category …). Use for "export / download / send me / make a file of …" work hours, the work log, '
+            . 'expenses, income, mileage, trips, workouts, calendar, vinyls, books, wishlist, shopping list, and the thermostat probe samples (source get_thermostat_probe, args {hours}). '
+            . 'TIMESHEET ("timeseddel", hours per day for a customer): source get_work_hours with layout "timesheet" (place = the workplace / customer; break_minutes when a lunch break was '
+            . 'deducted on the invoice; round_minutes only if asked). Returns the links; the user sees a preview card with PDF / CSV buttons, so say in one line what the file contains and '
+            . 'do not paste the links. To EMAIL it: draft_email / send_email with attach_export_url = the pdf_url (or csv_url). Everything else is OPTIONAL — build exactly what the user '
+            . 'describes (labels, columns, where, calc, sort, group, total row, header lines, footer, signature); on a timesheet the automatic lines can be changed or deleted too. When the '
+            . 'user wants something changed or removed, do it with these options; never say it is not possible. Sources: ' . implode(', ', self::SOURCES) . '.';
     }
 
     public function parameters(): array
@@ -63,34 +63,34 @@ final class ExportData implements Tool
             'type'       => 'object',
             'properties' => [
                 'source'        => ['type' => 'string', 'enum' => self::SOURCES, 'description' => 'The read tool whose result to export.'],
-                'args'          => ['type' => 'object', 'description' => 'The arguments to call that tool with (e.g. {"from":"2026-10-01","to":"2026-10-31","place":"Office"}).'],
+                'args'          => ['type' => 'object', 'description' => 'That tool\'s arguments, e.g. {"from":"2026-10-01","to":"2026-10-31","place":"Office"}.'],
                 'layout'        => ['type' => 'string', 'enum' => ['table', 'timesheet'], 'description' => 'table (default: one row per record) or timesheet (get_work_hours only: hours per day + total).'],
-                'columns'       => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Only these columns, in this order (table layout). Default: all.'],
-                'title'         => ['type' => 'string', 'description' => 'Heading of the printed page (a timesheet\'s default is "Timeseddel"). Not the sender name — that is from_name.'],
+                'columns'       => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Table: only these columns, in this order.'],
+                'title'         => ['type' => 'string', 'description' => 'Heading of the printed page (timesheet default "Timeseddel"). Not the sender — that is from_name.'],
                 'customer'      => ['type' => 'string', 'description' => 'Customer name on the printed timesheet.'],
-                'from_name'     => ['type' => 'string', 'description' => 'Timesheet only: who the sheet is from (printed as "Navn"), e.g. the user\'s company. Default: the user\'s profile name.'],
-                'signature'     => ['type' => 'boolean', 'description' => 'Timesheet only: add a signature line. Default false — only when asked.'],
-                'round_minutes' => ['type' => 'integer', 'description' => 'Timesheet only: round each day to the nearest N minutes — 5, 10, 15 or 30 (0 = exact, the default).'],
-                'break_minutes' => ['type' => 'integer', 'description' => 'Timesheet only: lunch break to deduct from each day with more than break_after_hours of work (e.g. 30). Use when the user says a break was deducted on the invoice.'],
-                'break_after_hours' => ['type' => 'number', 'description' => 'Timesheet only: the break is deducted only on days with MORE than this many hours worked. Default 4.'],
-                'language'      => ['type' => 'string', 'enum' => ['da', 'en'], 'description' => 'Language of the fixed words (Total, Count, timesheet headings) and of decimal commas. Default da.'],
-                'labels'        => ['type' => 'object', 'description' => 'Rename headings: {column: new heading}. Table: the column names. Timesheet: date, weekday, times, break, hours, decimal, notes, total — and the top lines: person (Navn/Name), customer (Kunde), job (Arbejdssted/Workplace), period (Periode), e.g. {"person":"Leverandør"}.'],
-                'header'        => ['type' => 'object', 'description' => 'The lines above the table: {"Customer":"X","Invoice":"12"} adds lines. Timesheet only: a label equal to an automatic line (Navn/Name, Kunde/Customer, Arbejdssted/Workplace, Periode/Period — or the key person, customer, job, period) REPLACES its value, e.g. {"Periode":"1. – 30. september"}; an EMPTY value DELETES that line, e.g. {"Periode":""}.'],
-                'show_heading'  => ['type' => 'boolean', 'description' => 'Timesheet only: false removes the big heading. Default true.'],
-                'show_notes'    => ['type' => 'boolean', 'description' => 'Timesheet only: false removes the automatic notes under the table (break deducted, rounded to). Default true.'],
+                'from_name'     => ['type' => 'string', 'description' => 'Timesheet: who the sheet is from ("Navn"), e.g. the user\'s company. Default: the profile name.'],
+                'signature'     => ['type' => 'boolean', 'description' => 'Timesheet: add a signature line. Default false — only when asked.'],
+                'round_minutes' => ['type' => 'integer', 'description' => 'Timesheet: round each day to the nearest 5, 10, 15 or 30 minutes (0 = exact, default).'],
+                'break_minutes' => ['type' => 'integer', 'description' => 'Timesheet: lunch break to deduct on days over break_after_hours (e.g. 30) — when the user says a break was deducted on the invoice.'],
+                'break_after_hours' => ['type' => 'number', 'description' => 'Timesheet: the break is deducted only on days with MORE than this many hours. Default 4.'],
+                'language'      => ['type' => 'string', 'enum' => ['da', 'en'], 'description' => 'Language of the fixed words (Total, Count, headings) and of decimal commas. Default da.'],
+                'labels'        => ['type' => 'object', 'description' => 'Rename headings {column: new heading}. Timesheet: date, weekday, times, break, hours, decimal, notes, total, and the top lines person, customer, job, period.'],
+                'header'        => ['type' => 'object', 'description' => 'Lines above the table {"Customer":"X"}. Timesheet: a label equal to an automatic line (Navn, Kunde, Arbejdssted, Periode — or person, customer, job, period) REPLACES its value; an EMPTY value DELETES the line.'],
+                'show_heading'  => ['type' => 'boolean', 'description' => 'Timesheet: false removes the big heading. Default true.'],
+                'show_notes'    => ['type' => 'boolean', 'description' => 'Timesheet: false removes the automatic notes under the table. Default true.'],
                 'footer'        => ['type' => 'string', 'description' => 'A note printed under the table.'],
                 'show_total'    => ['type' => 'boolean', 'description' => 'false = no total row. Default: a timesheet has one; a table only when total_columns is set.'],
-                'where'         => ['type' => 'object', 'description' => 'Table layout: keep only rows where column = value, e.g. {"category":"travel"}.'],
-                'sort_by'       => ['type' => 'string', 'description' => 'Table layout: column to sort by.'],
-                'sort_desc'     => ['type' => 'boolean', 'description' => 'Table layout: sort descending.'],
-                'group_by'      => ['type' => 'string', 'description' => 'Table layout: one row per value of this column (with a count and the sums of total_columns).'],
+                'where'         => ['type' => 'object', 'description' => 'Table: keep rows where column = value, e.g. {"category":"travel"}.'],
+                'sort_by'       => ['type' => 'string', 'description' => 'Table: column to sort by.'],
+                'sort_desc'     => ['type' => 'boolean', 'description' => 'Table: sort descending.'],
+                'group_by'      => ['type' => 'string', 'description' => 'Table: one row per value of this column (with a count and the sums of total_columns).'],
                 'group_period'  => ['type' => 'string', 'enum' => ['day', 'week', 'month'], 'description' => 'With group_by on a date column: group by day, week or month.'],
-                'total_columns' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Table layout: numeric columns to sum (adds a total row; per group when grouping). Can name a calc column: calc_1, calc_2 …'],
-                'calc'          => ['type' => 'array', 'description' => 'Table layout: calculated columns (named calc_1, calc_2 …): value = column / divide × multiply.', 'items' => ['type' => 'object', 'properties' => [
+                'total_columns' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Table: numeric columns to sum (adds a total row; per group when grouping); may name calc_1, calc_2 …'],
+                'calc'          => ['type' => 'array', 'description' => 'Table: calculated columns calc_1, calc_2 …: value = column / divide × multiply.', 'items' => ['type' => 'object', 'properties' => [
                     'label' => ['type' => 'string'], 'column' => ['type' => 'string'], 'divide' => ['type' => 'number'], 'multiply' => ['type' => 'number'],
                 ]]],
-                'limit'         => ['type' => 'integer', 'description' => 'Table layout: at most this many rows.'],
-                'show_columns'  => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Timesheet only: which columns after the date to show, from: weekday, times, break, hours, decimal, notes. Default: weekday, times, hours, decimal (+ break when deducted).'],
+                'limit'         => ['type' => 'integer', 'description' => 'Table: at most this many rows.'],
+                'show_columns'  => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Timesheet: columns after the date, from weekday, times, break, hours, decimal, notes. Default: weekday, times, hours, decimal (+ break when deducted).'],
             ],
             'required' => ['source'],
         ];
