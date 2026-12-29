@@ -88,6 +88,8 @@ check('and ends at tomorrow midnight Danish time (23:00Z): the last hour is 22:0
 check('no forecast set up → none; everything already published → none', \App\Home\PlugPrices::forecast($svc, null, $published, $nowTs) === [] && \App\Home\PlugPrices::forecast($svc, $fc, $published + [(int) (new DateTimeImmutable('2026-10-30T22:00:00Z'))->getTimestamp() => 1.0], $nowTs) === []);
 $down = new \App\Energy\SpotForecast('t', 'DK2', static fn (): array => [503, 'down'], $fcDir . '-none');
 check('the service failing is not an error for the card: no forecast', \App\Home\PlugPrices::forecast($svc, $down, $published, $nowTs) === []);
+$tail = \App\Home\PlugPrices::forecast($svc, $fc, $published, $nowTs, 6);
+check('with a tail the forecast reaches 6 h past tomorrow midnight (for pricing the end of a run), and chartEnd is that midnight', end($tail)[0] === (int) (new DateTimeImmutable('2026-10-31T04:00:00Z'))->getTimestamp() && \App\Home\PlugPrices::chartEnd($nowTs) === (int) (new DateTimeImmutable('2026-10-30T23:00:00Z'))->getTimestamp());
 array_map('unlink', glob($fcDir . '/*') ?: []); @rmdir($fcDir);
 
 echo "2) cheapest window\n";

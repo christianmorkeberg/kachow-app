@@ -488,6 +488,11 @@ final class PlugProfile
                 }
             }
             $costs   = $prices === [] ? [] : self::costCurve($prof, $ahead, $now);
+            if ($forecast !== []) {
+                // The chart stops at tomorrow midnight: so do the start times (the forecast beyond it only prices the tail of a run that starts before).
+                $limit = (new DateTimeImmutable('@' . $now))->setTimezone($zone)->modify('midnight +2 days')->getTimestamp();
+                $costs = array_values(array_filter($costs, static fn (array $c): bool => $c['ts'] < $limit));
+            }
             $isFc    = static fn (?array $c): bool => $c !== null && $forecast !== [] && self::usesHours($prof, $c['ts'], $forecast);
             $runSec  = $prof['typical_min'] * 60;
             $nowCost = $costs !== [] && $costs[0]['ts'] === $now ? $costs[0]['cost'] : null;

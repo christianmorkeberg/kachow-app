@@ -68,22 +68,29 @@ final class PlugPrices
         return ['quarters' => $ahead, 'avg' => $avg];
     }
 
+    /** Where the plug chart ends: tomorrow 24:00 Danish time (unix seconds, exclusive). */
+    public static function chartEnd(int $now): int
+    {
+        return (new DateTimeImmutable('@' . $now))->setTimezone(new \DateTimeZone(PowerPrices::TZ))->modify('midnight +2 days')->getTimestamp();
+    }
+
     /**
      * The FORECAST all-in price for the hours the published prices do not cover yet (typically tomorrow before the ~13:00 auction), up to the end of tomorrow (Danish midnight):
      * [[ts, kr/kWh], …] after the last published hour. Empty when everything up to then is published, no forecast is set up, or the service fails (logged) — the card just has no forecast.
      *
      * @param array<int,float> $published kr/kWh by UTC hour (PlugPrices::map)
+     * @param int $tailHours how many hours past tomorrow midnight to fetch too — for costing runs that start before midnight and end after it (the chart itself stops at midnight)
      *
      * @return list<array{0:int,1:float}>
      */
-    public static function forecast(PowerPrices $prices, ?\App\Energy\SpotForecast $forecast, array $published, int $now): array
+    public static function forecast(PowerPrices $prices, ?\App\Energy\SpotForecast $forecast, array $published, int $now, int $tailHours = 0): array
     {
         if ($forecast === null) {
             return [];
         }
         $nowH  = (int) (floor($now / 3600) * 3600);
         $last  = $published === [] ? $nowH - 3600 : max(array_keys($published));
-        $end   = (new DateTimeImmutable('@' . $now))->setTimezone(new \DateTimeZone(PowerPrices::TZ))->modify('midnight +2 days')->getTimestamp();   // exclusive: tomorrow 24:00
+        $end   = self::chartEnd($now) + $tailHours * 3600;   // exclusive: tomorrow 24:00 (+ the tail a run that starts before then needs to be priced to its end)
         if ($last >= $end - 3600) {
             return [];
         }

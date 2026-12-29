@@ -102,6 +102,12 @@ $planF = PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30, $b
 check('a deadline plan can also use the forecast, flagged', $planF !== null && ($planF['fc'] ?? false) === true && $planF['ts'] >= $base + 10 * 3600, json_encode($planF));
 check('a forecast hour that is also published is ignored (the published price wins)', PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30, null, [], 'Europe/Copenhagen', [], [$base => 0.01])['plugs'][0]['programmes'][0]['now_cost'] === $dN['now_cost']);
 
+// 7c) A forecast past the chart end only prices the tail of a run: no start time after tomorrow midnight (Danish), but the last starts before it are there.
+$limitTs = (new DateTimeImmutable('@' . ($base + 600)))->setTimezone(new DateTimeZone('Europe/Copenhagen'))->modify('midnight +2 days')->getTimestamp();
+$fcLong = []; for ($h = 6; $h < 80; $h++) { $fcLong[$base + $h * 3600] = 2.0; }
+$long = PlugProfile::card($plugs, ['p1' => $all], $pubOnly, $base + 600, 30, null, [], 'Europe/Copenhagen', [], $fcLong)['plugs'][0]['programmes'][0]['cost_curve'];
+check('no start at or after the chart end, and the last start is within one quarter of it minus nothing priced past the forecast', $long !== [] && end($long)[0] < $limitTs && end($long)[0] >= $limitTs - 900 * 2, (string) (end($long)[0] - $limitTs));
+
 // 8) Planning with a deadline: cheap hours are +3..+5 h; the run takes ~61 min.
 $costsAll = PlugProfile::costCurve($prof, $prices, $base + 600);
 $runSec = $prof['typical_min'] * 60;

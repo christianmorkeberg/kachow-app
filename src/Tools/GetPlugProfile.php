@@ -101,7 +101,8 @@ final class GetPlugProfile implements Tool
             }
         }
         // The hours the published prices do not reach yet (tomorrow before ~13:00) as a forecast, up to tomorrow midnight: drawn dashed and lighter, and also used to find the cheapest start (flagged `fc`).
-        $fcList = $this->prices !== null && $pricesError === null ? PlugPrices::forecast($this->prices->forUser($userId), $this->forecast, $prices, $now) : [];
+        // Six hours past tomorrow midnight too, so a run that starts before midnight can be priced to its end (the chart and the start times stop at midnight).
+        $fcList = $this->prices !== null && $pricesError === null ? PlugPrices::forecast($this->prices->forUser($userId), $this->forecast, $prices, $now, 6) : [];
         $fcMap  = [];
         foreach ($fcList as [$fts, $fkr]) {
             $fcMap[$fts] = $fkr;
@@ -111,7 +112,8 @@ final class GetPlugProfile implements Tool
         $qc = $this->prices !== null && $pricesError === null ? PlugPrices::quarterContext($this->prices->forUser($userId), $now) : ['quarters' => [], 'avg' => []];
         $card['price_quarters'] = $qc['quarters'];
         $card['price_avg']      = $qc['avg'];
-        $card['price_forecast'] = $fcList;
+        $chartEnd = PlugPrices::chartEnd($now);
+        $card['price_forecast'] = array_values(array_filter($fcList, static fn (array $r): bool => $r[0] < $chartEnd));
         $card['prices_error'] = $pricesError;   // why there are no prices (shown on the card, so a failing price service is visible and not just "not available")
         // The merged 'Plugs' card also shows what the plugs use right now: today's consumption card rides along (the card's live circle and its consumption view start from it).
         $priceFor = $this->prices === null ? null : fn (\DateTimeImmutable $from, \DateTimeImmutable $to): array => PlugPrices::map($this->prices->forUser($userId), $from, $to);
