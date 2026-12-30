@@ -26,7 +26,7 @@ final class BalanceSheet
 
     /**
      * @param list<array{kind:string, label:string, amount:float, as_of:string, note:string}> $items BalanceItems::inForce()
-     * @return array{rows:list<array<string,string>>, assets:float, liabilities:float, equity:float, bank_source:string, as_of:string}
+     * @return array{rows:list<array<string,string>>, assets:float, liabilities:float, equity:float, bank_source:string, as_of:string, bank:float, bank_computed:float, items_net:float}
      */
     public function asOf(int $userId, string $date, float $opening, array $items): array
     {
@@ -60,6 +60,7 @@ final class BalanceSheet
             $i['kind'] === 'asset' ? $assets[] = $i : $liab[] = $i;
         }
 
+        $itemsNet = round(array_sum(array_column($assets, 'amount')) - array_sum(array_column($liab, 'amount')), 2);
         $rows = [];
         $add  = static function (string $section, string $post, float $amount, string $note = '') use (&$rows): void {
             $rows[] = ['sektion' => $section, 'post' => $post, 'beloeb' => Kr::amount($amount), 'note' => $note];
@@ -102,7 +103,29 @@ final class BalanceSheet
         $add('Passiver', 'Egenkapital', $equity, 'aktiver minus gæld');
         $add('Passiver', 'Passiver i alt', round($l + $equity, 2));
 
-        return ['rows' => $rows, 'assets' => $aSum, 'liabilities' => $l, 'equity' => $equity, 'bank_source' => $bankSource, 'as_of' => $date];
+        return ['rows' => $rows, 'assets' => $aSum, 'liabilities' => $l, 'equity' => $equity, 'bank_source' => $bankSource, 'as_of' => $date,
+            'bank' => $bank, 'bank_computed' => $computed, 'items_net' => $itemsNet];
+    }
+
+    /**
+     * What moved equity in a period apart from the result, read straight from the tables (so the equity statement is an independent check on asOf()):
+     * private drawings (DKK) and the bank movements that are not moms (tax, fees, deposits: in − out).
+     *
+     * @return array{drawn:float, cash_other:float}
+     */
+    public function movements(int $userId, string $from, string $to): array
+    {
+        $one = function (string $sql) use ($userId, $from, $to): float {
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([':u' => $userId, ':f' => $from, ':t' => $to]);
+
+            return round((float) $stmt->fetchColumn(), 2);
+        };
+
+        return [
+            'drawn'      => $one("SELECT COALESCE(SUM(amount),0) FROM owner_draws WHERE user_id=:u AND currency='DKK' AND drawn_at BETWEEN :f AND :t"),
+            'cash_other' => $one("SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) FROM cash_entries WHERE user_id=:u AND category<>'moms' AND occurred_at BETWEEN :f AND :t"),
+        ];
     }
 
     private function sum(string $sql, int $userId, string $date, bool $twice = false): float

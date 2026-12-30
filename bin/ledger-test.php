@@ -155,7 +155,7 @@ $db->exec("INSERT INTO user_settings VALUES (1, 'cash_opening', '2000')");
 $lp   = new LoanPack($ledger, $lr, $sheet, $items, new UserSettings($db), static fn (int $u, string $f, string $t): float => 500.0);
 $card = $lp->card(1, 2025);
 check('card kind and year', $card['kind'] === 'loan_pack' && $card['year'] === 2025);
-check('seven tabs, in order (no budget in the pack)', array_column($card['sections'], 'id') === ['result', 'balance', 'moms', 'customers', 'invoices', 'trial', 'ledger'], json_encode(array_column($card['sections'], 'id')));
+check('eight tabs, in order (no budget in the pack)', array_column($card['sections'], 'id') === ['result', 'balance', 'equity', 'moms', 'customers', 'invoices', 'trial', 'ledger'], json_encode(array_column($card['sections'], 'id')));
 check('key figures', $card['key']['omsaetning'] === '18000,00' && $card['key']['resultat'] === '16300,00' && $card['key']['udestaaende'] === '10000,00', json_encode($card['key']));
 check('download links (PDF and Excel only) carry the year', str_contains($card['pdf_url'], 'format=pdf') && str_contains($card['xlsx_url'], 'format=xlsx') && str_contains(urldecode($card['xlsx_url']), '"year":2025') && !isset($card['csv_url']) && !isset($card['zip_url']));
 $byId = array_column($card['sections'], null, 'id');
@@ -165,8 +165,11 @@ check('every amount says ex or incl. moms: result ex, balance incl., customers i
     && str_contains($byId['customers']['title'], 'inkl. moms') && in_array('Faktureret inkl. moms', $byId['customers']['labels'], true) && in_array('Udestående inkl. moms', $byId['customers']['labels'], true)
     && in_array('Beløb ekskl. moms', $byId['invoices']['labels'], true) && in_array('Beløb inkl. moms', $byId['invoices']['labels'], true) && in_array('Moms', $byId['invoices']['labels'], true)
     && in_array('Beløb ekskl. moms', $byId['ledger']['labels'], true), json_encode(array_map(static fn (array $x): array => [$x['title'], $x['labels']], $card['sections'])));
+$eq = array_column($byId['equity']['rows'], 1, 0);
+check('equity statement: opening + result + mileage − draws ± … = the balance\'s equity, difference 0,00', ($eq['Difference'] ?? '') === '0,00' && ($eq['Egenkapital i balancen'] ?? 'x') === ($eq['Beregnet egenkapital pr. ' . \App\Support\Kr::date(min('2025-12-31', date('Y-m-d')))] ?? 'y')
+    && ($eq['Årets resultat før skat'] ?? '') === '16300,00' && ($eq['+ Kørselsfradrag (ikke kontant)'] ?? '') === '500,00' && ($eq['− Private hævninger (inkl. kørepenge)'] ?? '') === '-3000,00', json_encode($eq));
 check('balance items in force are listed', count($card['items']) >= 1);
-check('export build has seven sections', count($lp->build(1, 2025)['sections']) === 7);
+check('export build has eight sections', count($lp->build(1, 2025)['sections']) === 8);
 
 echo "11) udlæg list: owed first, then repaid; per currency; tags on expense rows\n";
 $db->exec("INSERT INTO receipts (user_id,status,vendor,purchased_at,total,vat,currency,paid_privately,reimbursed_at) VALUES
