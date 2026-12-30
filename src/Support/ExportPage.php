@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Support;
 
 /**
- * One export (from ExportData::build) as a FILE: the printable page, a CSV or a PDF. Shared by api/export.php (the links) and the email
+ * One export (from ExportData::build) as a FILE: the printable page, an Excel workbook, a CSV or a PDF. Shared by api/export.php (the links) and the email
  * attachment, so what is previewed, downloaded and attached is the same document.
  */
 final class ExportPage
 {
+    public const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
     /**
      * @param array<string, mixed> $built ExportData::build() result (no error)
      * @param array<string, mixed> $spec the export spec
@@ -41,7 +43,7 @@ final class ExportPage
                 'customer' => mb_substr((string) ($spec['customer'] ?? ''), 0, 120), 'job' => mb_substr((string) ($args['place'] ?? ''), 0, 120),
                 'period' => date('d.m.Y', strtotime($fromD)) . ' – ' . date('d.m.Y', strtotime($toD)), 'made' => date('d.m.Y'), 'extra' => $extra,
             ];
-            if ($format === 'csv') {
+            if ($format === 'csv' || $format === 'xlsx') {
                 $rows = [];
                 $lines = Timesheet::metaLines($head, $lang, $spec['labels'] ?? []);
                 foreach ($lines as $k => $v) {
@@ -51,7 +53,12 @@ final class ExportPage
                     $rows[] = [];
                 }
 
-                return ['body' => self::csv(array_merge($rows, Timesheet::csvRows($built['sheet'], $lang, $opt))), 'mime' => 'text/csv; charset=utf-8', 'filename' => 'timesheet_' . $stamp . '.csv'];
+                $all = array_merge($rows, Timesheet::csvRows($built['sheet'], $lang, $opt));
+                if ($format === 'xlsx') {
+                    return ['body' => Xlsx::build([['name' => $lang === 'da' ? 'Timeseddel' : 'Timesheet', 'rows' => $all]], $lang), 'mime' => self::XLSX, 'filename' => 'timesheet_' . $stamp . '.xlsx'];
+                }
+
+                return ['body' => self::csv($all), 'mime' => 'text/csv; charset=utf-8', 'filename' => 'timesheet_' . $stamp . '.csv'];
             }
             $html = Timesheet::html($built['sheet'], $lang, $head, $opt);
 
@@ -61,6 +68,31 @@ final class ExportPage
         }
 
         if (isset($built['sections'])) {
+            if ($format === 'xlsx') {
+                // A cover sheet (what, period, date, key figures, what is in the book) and one sheet per section.
+                $cover = $extra;
+                $cover[$lang === 'da' ? 'Dato' : 'Date'] = date('d-m-Y');
+                if ($personName !== '') {
+                    $cover[$lang === 'da' ? 'Udarbejdet af' : 'Prepared by'] = $personName;
+                }
+                foreach (is_array($built['key'] ?? null) ? $built['key'] : [] as $k => $v) {
+                    $cover[(string) $k] = (string) $v;
+                }
+                $sheets = [[
+                    'name' => $lang === 'da' ? 'Forside' : 'Cover', 'title' => $title !== '' ? mb_substr($title, 0, 120) : DataExport::label((string) ($spec['source'] ?? 'Export')),
+                    'meta' => $cover, 'labels' => $lang === 'da' ? ['Ark', 'Rækker'] : ['Sheet', 'Rows'], 'rows' => [], 'freeze' => false,
+                ]];
+                foreach ($built['sections'] as $sec) {
+                    $sheets[] = ['name' => (string) $sec['title'], 'title' => (string) $sec['title'], 'labels' => $sec['table']['labels'], 'rows' => $sec['table']['rows'], 'total' => $sec['table']['total'] ?? null];
+                }
+                $names = [];
+                foreach (array_slice($sheets, 1) as $sh) {
+                    $names[] = [$sh['name'], (string) count($sh['rows'])];
+                }
+                $sheets[0]['rows'] = $names;
+
+                return ['body' => Xlsx::build($sheets, $lang), 'mime' => self::XLSX, 'filename' => $base . '_' . $stamp . '.xlsx'];
+            }
             if ($format === 'csv') {
                 $rows = [];
                 foreach ($built['sections'] as $sec) {
@@ -82,6 +114,12 @@ final class ExportPage
                 : ['body' => $html, 'mime' => 'text/html; charset=utf-8', 'filename' => $base . '_' . $stamp . '.html'];
         }
 
+        if ($format === 'xlsx') {
+            return ['body' => Xlsx::build([[
+                'name' => $title !== '' ? $title : DataExport::label((string) ($spec['source'] ?? 'Export')), 'title' => $title !== '' ? mb_substr($title, 0, 120) : DataExport::label((string) ($spec['source'] ?? 'Export')),
+                'meta' => $extra, 'labels' => $built['labels'], 'rows' => $built['rows'], 'total' => $built['total'],
+            ]], $lang), 'mime' => self::XLSX, 'filename' => $base . '_' . $stamp . '.xlsx'];
+        }
         if ($format === 'csv') {
             $rows = [];
             foreach ($extra as $k => $v) {

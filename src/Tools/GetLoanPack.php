@@ -21,18 +21,16 @@ final class GetLoanPack implements Tool
     public function description(): string
     {
         return 'Opens the REGNSKABSPAKKE / lånepakke card for a calendar year — one place with resultatopgørelse, balance, moms pr. kvartal, fakturaer (pr. kunde and pr. faktura), '
-            . 'saldobalance, kassekladde and a 12-month budget, with key figures, PDF / CSV / bilag-ZIP buttons and a form to enter balance items (equipment, loans, bank balance). '
+            . 'saldobalance and kassekladde, with key figures, PDF / Excel buttons and a form to enter balance items (equipment, loans, bank balance). '
             . 'Use for "lav en lånepakke", "regnskab til banken", "åbn regnskabspakken", "samle mit regnskab for 2025", "loan pack". The card is interactive (year switch, tabs, downloads), '
             . 'so just open it and say in one line what it shows — do not read the tables out and do not paste links. Year defaults to last full year before March, else this year. '
-            . 'For a single file by email use export_data with source get_loan_pack.';
+            . 'For a file by email use export_data with source get_loan_pack (PDF or Excel).';
     }
 
     public function parameters(): array
     {
         return ['type' => 'object', 'properties' => [
-            'year'           => ['type' => 'integer', 'description' => 'Calendar year of the statements.'],
-            'include_budget' => ['type' => 'boolean', 'description' => 'Export only: add the 12-month budget section.'],
-            'growth_pct'     => ['type' => 'number', 'description' => 'Export only, budget: percent to move the averages.'],
+            'year' => ['type' => 'integer', 'description' => 'Calendar year of the statements.'],
         ], 'required' => []];
     }
 
@@ -42,9 +40,10 @@ final class GetLoanPack implements Tool
         $year = $year >= 2000 && $year <= 2100 ? $year : LoanPack::defaultYear();
 
         if (!empty($arguments['_export'])) {   // the export: every row of every section
-            $p = $this->pack->build($userId, $year, !empty($arguments['include_budget']), (float) ($arguments['growth_pct'] ?? 0));
+            $p   = $this->pack->build($userId, $year);
+            $key = ['Omsætning' => $p['key']['omsaetning'], 'Resultat før skat' => $p['key']['resultat'], 'Egenkapital' => $p['key']['egenkapital'], 'Udestående fakturaer' => $p['key']['udestaaende']];
 
-            return ['periode' => (string) $year, 'aar' => $year, 'sections' => $p['sections']];
+            return ['periode' => (string) $year, 'aar' => $year, 'key' => $key, 'sections' => $p['sections']];
         }
         $card = $this->pack->card($userId, $year);
 

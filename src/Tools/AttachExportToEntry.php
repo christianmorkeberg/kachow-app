@@ -45,7 +45,7 @@ final class AttachExportToEntry implements Tool
             'properties' => [
                 'kind'       => ['type' => 'string', 'enum' => ['income', 'expense'], 'description' => 'income = an invoice/revenue entry; expense = a receipt.'],
                 'entry_id'   => ['type' => 'integer', 'description' => 'The income or expense entry id.'],
-                'export_url' => ['type' => 'string', 'description' => 'The pdf_url (or csv_url) from export_data, exactly as returned.'],
+                'export_url' => ['type' => 'string', 'description' => 'The pdf_url (or xlsx_url / csv_url) from export_data, exactly as returned.'],
                 'name'       => ['type' => 'string', 'description' => 'File name to show, e.g. "Timeseddel DSB 30.09-30.10.pdf". Optional.'],
             ],
             'required' => ['kind', 'entry_id', 'export_url'],

@@ -42,7 +42,7 @@ final class SendEmail implements Tool
                 'body'      => ['type' => 'string', 'description' => 'Plain-text body.'],
                 'cc'        => ['type' => 'string'],
                 'thread_id' => ['type' => 'string', 'description' => 'Optional thread id to reply within.'],
-                'attach_export_url' => ['type' => 'string', 'description' => 'Attach an export (timesheet / table) made with export_data: pass its pdf_url (or csv_url) exactly as returned. The file is attached when the email is sent.'],
+                'attach_export_url' => ['type' => 'string', 'description' => 'Attach an export (timesheet / table) made with export_data: pass its pdf_url (or xlsx_url / csv_url) exactly as returned. The file is attached when the email is sent.'],
                 'account'   => ['type' => 'string', 'description' => 'The mailbox to send FROM (email address, or provider like "gmail"/"hotmail"). ALWAYS pass this when the user names a sender/from-address; otherwise the default mailbox is used.'],
             ],
             'required' => ['to', 'subject', 'body'],

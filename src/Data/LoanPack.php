@@ -33,7 +33,7 @@ final class LoanPack
     /**
      * @return array{year:int, as_of:string, sections:list<array{id:string,title:string,rows:list<array<string,string>>}>, key:array<string,string>, items:list<array<string,mixed>>, equity:float, assets:float, liabilities:float, bank_source:string}
      */
-    public function build(int $userId, int $year, bool $budget = false, float $growthPct = 0.0): array
+    public function build(int $userId, int $year): array
     {
         $from = $year . '-01-01';
         $to   = $year . '-12-31';
@@ -51,11 +51,6 @@ final class LoanPack
             ['id' => 'trial', 'title' => 'Saldobalance ' . $year, 'rows' => $this->ledger->trialBalance($userId, $from, $to)],
             ['id' => 'ledger', 'title' => 'Kassekladde ' . $year, 'rows' => $this->ledger->table($userId, $from, $to)],
         ];
-        if ($budget) {
-            $b = $this->reports->budget($userId, $year . '-12-01', $growthPct);
-            $sections[] = ['id' => 'budget', 'title' => 'Budget — de næste 12 måneder (fremskrivning af ' . $year . ')', 'rows' => $b['rows']];
-        }
-
         $byPost = array_column($pl, 'beloeb', 'post');
         $bal    = array_column($balance['rows'], 'beloeb', 'post');
 
@@ -77,7 +72,7 @@ final class LoanPack
      */
     public function card(int $userId, int $year): array
     {
-        $p        = $this->build($userId, $year, true);
+        $p        = $this->build($userId, $year);
         $sections = [];
         foreach ($p['sections'] as $s) {
             $t = DataExport::table(['rows' => $s['rows']]);
@@ -87,8 +82,8 @@ final class LoanPack
             $shaped     = DataExport::shape($t, [], 'da');
             $sections[] = ['id' => $s['id'], 'title' => $s['title'], 'columns' => $shaped['columns'], 'labels' => $shaped['labels'], 'rows' => $shaped['rows']];
         }
-        $export = static fn (string $format, bool $budget): string => '/api/export.php?spec=' . rawurlencode((string) json_encode(
-            ['source' => 'get_loan_pack', 'args' => ['year' => $year] + ($budget ? ['include_budget' => true] : []), 'lang' => 'da', 'title' => 'Regnskabspakke ' . $year],
+        $export = static fn (string $format): string => '/api/export.php?spec=' . rawurlencode((string) json_encode(
+            ['source' => 'get_loan_pack', 'args' => ['year' => $year], 'lang' => 'da', 'title' => 'Regnskabspakke ' . $year],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         )) . '&format=' . $format;
 
@@ -96,7 +91,7 @@ final class LoanPack
             'kind' => 'loan_pack', 'title' => 'Regnskabspakke ' . $year, 'year' => $year, 'as_of' => $p['as_of'], 'can_next' => $year < (int) date('Y'),
             'key' => $p['key'], 'sections' => $sections, 'bank_source' => $p['bank_source'],
             'items' => array_map(static fn (array $i): array => ['kind' => $i['kind'], 'label' => $i['label'], 'amount' => $i['amount'], 'as_of' => $i['as_of']], $p['items']),
-            'pdf_url' => $export('pdf', false), 'csv_url' => $export('csv', false), 'print_url' => $export('html', false), 'zip_url' => '/api/bilag-zip.php?year=' . $year,
+            'pdf_url' => $export('pdf'), 'xlsx_url' => $export('xlsx'), 'print_url' => $export('html'),
         ];
     }
 }

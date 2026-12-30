@@ -51,8 +51,8 @@ final class ExportData implements Tool
             . 'arguments you would give it to fetch the data (args — dates, place, category …). Use for "export / download / send me / make a file of …" work hours, the work log, '
             . 'expenses, income, mileage, trips, workouts, calendar, vinyls, books, wishlist, shopping list, and the thermostat probe samples (source get_thermostat_probe, args {hours}). '
             . 'TIMESHEET ("timeseddel", hours per day for a customer): source get_work_hours with layout "timesheet" (place = the workplace / customer; break_minutes when a lunch break was '
-            . 'deducted on the invoice; round_minutes only if asked). Returns the links; the user sees a preview card with PDF / CSV buttons, so say in one line what the file contains and '
-            . 'do not paste the links. To EMAIL it: draft_email / send_email with attach_export_url = the pdf_url (or csv_url). Everything else is OPTIONAL — build exactly what the user '
+            . 'deducted on the invoice; round_minutes only if asked). Returns the links; the user sees a preview card with PDF / Excel (xlsx_url) buttons, so say in one line what the file contains and '
+            . 'do not paste the links. To EMAIL it: draft_email / send_email with attach_export_url = the pdf_url (or xlsx_url / csv_url). Everything else is OPTIONAL — build exactly what the user '
             . 'describes (labels, columns, where, calc, sort, group, total row, header lines, footer, signature); on a timesheet the automatic lines can be changed or deleted too. When the '
             . 'user wants something changed or removed, do it with these options; never say it is not possible. Sources: ' . implode(', ', self::SOURCES) . '.';
     }
@@ -156,6 +156,7 @@ final class ExportData implements Tool
         $base = AppUrl::base() . '/api/export.php?spec=' . rawurlencode(json_encode($spec, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         $csvUrl   = $base . '&format=csv';
+        $xlsxUrl  = $base . '&format=xlsx';
         $printUrl = $base . '&format=html';
         $pdfUrl   = $base . '&format=pdf';
         $lang     = $spec['lang'];
@@ -164,11 +165,11 @@ final class ExportData implements Tool
             : (isset($built['sections']) ? $built['summary']['sections'] . ($lang === 'da' ? ' afsnit' : ' sections') : $built['summary']['rows'] . ($lang === 'da' ? ' rækker' : ' rows'));
 
         return [
-            'source' => $source, 'layout' => $spec['layout'], 'summary' => $built['summary'], 'csv_url' => $csvUrl, 'print_url' => $printUrl, 'pdf_url' => $pdfUrl,
+            'source' => $source, 'layout' => $spec['layout'], 'summary' => $built['summary'], 'csv_url' => $csvUrl, 'xlsx_url' => $xlsxUrl, 'print_url' => $printUrl, 'pdf_url' => $pdfUrl,
             '_render' => [
                 'kind' => 'export_preview', 'title' => ((string) ($spec['title'] ?? '')) !== '' ? $spec['title'] : ($spec['layout'] === 'timesheet' ? ($lang === 'da' ? 'Timeseddel' : 'Timesheet') : DataExport::label($source)),
-                'summary' => $line, 'print_url' => $printUrl, 'csv_url' => $csvUrl, 'pdf_url' => $pdfUrl,
-            ] + (!empty($built['year']) ? ['zip_url' => AppUrl::base() . '/api/bilag-zip.php?year=' . (int) $built['year']] : []),
+                'summary' => $line, 'print_url' => $printUrl, 'pdf_url' => $pdfUrl, 'xlsx_url' => $xlsxUrl,
+            ] + (isset($built['sections']) ? [] : ['csv_url' => $csvUrl]),   // a whole statement pack (several tables): PDF and Excel; a single table also has CSV
         ];
     }
 
@@ -203,7 +204,7 @@ final class ExportData implements Tool
         if (isset($built['error'])) {
             return ['error' => (string) $built['error']];
         }
-        $file = ExportPage::render($built, $spec, ($q['format'] ?? 'pdf') === 'csv' ? 'csv' : 'pdf', $personName);
+        $file = ExportPage::render($built, $spec, in_array($q['format'] ?? 'pdf', ['csv', 'xlsx'], true) ? (string) $q['format'] : 'pdf', $personName);
         if (strlen($file['body']) > 8 * 1024 * 1024) {
             return ['error' => 'the file is too large to attach'];
         }
@@ -274,7 +275,7 @@ final class ExportData implements Tool
                 return ['error' => 'nothing to export for that request'];
             }
 
-            return ['sections' => $sections, 'year' => (int) ($result['aar'] ?? 0), 'meta' => ['Periode' => (string) ($result['periode'] ?? '')], 'summary' => ['rows' => array_sum(array_map(static fn (array $s): int => count($s['table']['rows']), $sections)), 'sections' => count($sections)]];
+            return ['sections' => $sections, 'key' => is_array($result['key'] ?? null) ? $result['key'] : [], 'year' => (int) ($result['aar'] ?? 0), 'meta' => ['Periode' => (string) ($result['periode'] ?? '')], 'summary' => ['rows' => array_sum(array_map(static fn (array $s): int => count($s['table']['rows']), $sections)), 'sections' => count($sections)]];
         }
 
         $table = DataExport::table($result, null, $spec['columns'] ?? null);
