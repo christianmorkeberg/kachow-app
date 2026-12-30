@@ -234,6 +234,20 @@ final class DataExport
         return ucfirst(str_replace('_', ' ', $column));
     }
 
+    /** Sub-total rows (bold in the printed pages): the first cell, or the second when the first is a section name. */
+    private const SUM_ROW   = '/^(I alt|Aktiver i alt|Passiver i alt|Gæld i alt|Udgifter i alt|Egenkapital$|Resultat før skat|Egenkapital 1\. januar|Beregnet egenkapital|Egenkapital i balancen|Difference)/u';
+    private const SUM_ROW_2 = '/^(Aktiver i alt|Passiver i alt|Gæld i alt|Egenkapital$)/u';
+
+    /** "1234567,89" → "1.234.567,89" (display only: the files for Excel and CSV keep the plain number). */
+    public static function thousands(string $amount): string
+    {
+        if (preg_match('/^(-?)(\d+),(\d{2})$/', $amount, $m) !== 1) {
+            return $amount;
+        }
+
+        return $m[1] . number_format((float) $m[2], 0, '', '.') . ',' . $m[3];
+    }
+
     /**
      * A standalone printable page (black on white; "save as PDF" from the browser).
      *
@@ -253,20 +267,64 @@ final class DataExport
         $sections = isset($table['sections']) && is_array($table['sections']) ? $table['sections'] : [['title' => '', 'table' => $table]];
         $tables   = '';
         foreach ($sections as $n => $sec) {
-            $t    = $sec['table'];
+            $t     = $sec['table'];
+            $cols  = $t['columns'];
+            $isAmt = static fn (string $c): bool => preg_match('/^-?\d+,\d{2}$/', $c) === 1;
+            // Amount columns: every filled cell is an amount → right-aligned, one line, with thousands separators. Count columns likewise (right-aligned).
+            $right = [];
+            foreach ($cols as $i => $c) {
+                $vals = array_filter(array_map(static fn (array $r): string => (string) ($r[$i] ?? ''), $t['rows']), static fn (string $v): bool => $v !== '');
+                $right[$i] = in_array($c, ['antal', 'count', 'dage_siden_faktura'], true) || ($vals !== [] && count(array_filter($vals, $isAmt)) === count($vals));
+            }
+            // the free-text column (longest cells on average) takes the room the other columns leave; the short ones stay on one line
+            $text = -1;
+            $best = 0.0;
+            foreach ($cols as $i => $c) {
+                $avg = $t['rows'] === [] ? 0.0 : array_sum(array_map(static fn (array $r): int => mb_strlen((string) ($r[$i] ?? '')), $t['rows'])) / count($t['rows']);
+                if (!($right[$i] ?? false) && $avg > $best && $avg > 18) {
+                    $best = $avg;
+                    $text = $i;
+                }
+            }
+            $cell = static function (string $c, int $i) use ($e, $right, $isAmt, $text): string {
+                $cls = [];
+                if ($right[$i] ?? false) {
+                    $cls[] = 'n';
+                }
+                if ($i === $text) {
+                    $cls[] = 't';
+                } elseif (!($right[$i] ?? false) && mb_strlen($c) <= 16) {
+                    $cls[] = 'w';
+                }
+                $v = $isAmt($c) ? self::thousands($c) : $c;
+
+                return '<td' . ($cls !== [] ? ' class="' . implode(' ', $cls) . '"' : '') . '>' . $e($v) . '</td>';
+            };
             $head = '';
-            foreach ($t['columns'] as $i => $c) {
-                $head .= '<th>' . $e($t['labels'][$i] ?? self::label($c)) . '</th>';
+            foreach ($cols as $i => $c) {
+                $head .= '<th' . (($right[$i] ?? false) ? ' class="n"' : ($i === $text ? ' class="t"' : '')) . '>' . $e($t['labels'][$i] ?? self::label($c)) . '</th>';
             }
             $body = '';
             foreach ($t['rows'] as $row) {
-                $body .= '<tr>' . implode('', array_map(static fn (string $c): string => preg_match('/^\d{2}-\d{2}-\d{4}$/', $c) === 1 ? '<td style="white-space:nowrap">' . $e($c) . '</td>' : '<td>' . $e($c) . '</td>', $row)) . '</tr>';
+                $sum   = preg_match(self::SUM_ROW, (string) ($row[0] ?? '')) === 1 || preg_match(self::SUM_ROW_2, (string) ($row[1] ?? '')) === 1;
+                $cells = '';
+                foreach ($row as $i => $c) {
+                    $cells .= $cell((string) $c, (int) $i);
+                }
+                $body .= '<tr' . ($sum ? ' class="sum"' : '') . '>' . $cells . '</tr>';
             }
-            $foot = isset($t['total']) && $t['total'] !== null
-                ? '<tfoot><tr>' . implode('', array_map(static fn (string $c): string => '<td>' . $e($c) . '</td>', $t['total'])) . '</tr></tfoot>'
-                : '';
+            $foot = '';
+            if (isset($t['total']) && $t['total'] !== null) {
+                $cells = '';
+                foreach ($t['total'] as $i => $c) {
+                    $cells .= $cell((string) $c, (int) $i);
+                }
+                $foot = '<tfoot><tr>' . $cells . '</tr></tfoot>';
+            }
+            $size = count($cols) >= 8 ? ' class="wide"' : '';
+            $size = $text >= 0 && count($cols) >= 8 ? ' class="wide"' : $size;
             $tables .= ((string) $sec['title'] !== '' ? '<h2' . ($n > 0 ? ' class="pb"' : '') . '>' . $e((string) $sec['title']) . '</h2>' : '')
-                . '<table><thead><tr>' . $head . '</tr></thead><tbody>' . $body . '</tbody>' . $foot . '</table>';
+                . '<table' . $size . '><thead><tr>' . $head . '</tr></thead><tbody>' . $body . '</tbody>' . $foot . '</table>';
         }
         $note = $footer !== '' ? '<p class="note">' . nl2br($e($footer)) . '</p>' : '';
 
@@ -275,7 +333,12 @@ final class DataExport
             . 'h1{font-size:22px;margin:0 0 10px}.meta{margin-bottom:16px}.meta span{color:#666;display:inline-block;min-width:92px}'
             . 'table{border-collapse:collapse;width:100%}th,td{padding:6px 9px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}'
             . 'th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#555;border-bottom:2px solid #111}'
-            . 'tfoot td{font-weight:700;border-top:2px solid #111;border-bottom:0}.note{color:#555;font-size:12px}'
+            . 'tfoot td{font-weight:700;border-top:2px solid #111;border-bottom:0;background:#f4f4f4}.note{color:#555;font-size:12px}'
+            . 'td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}td.w{white-space:nowrap}'
+            . 'tr.sum td{font-weight:700;border-top:1px solid #111;background:#f4f4f4}'
+            . 'table.wide{font-size:9px;line-height:1.25}table.wide th{font-size:8px;letter-spacing:0}table.wide th,table.wide td{padding:4px 5px}'
+            . 'table.wide th.n{white-space:normal}td.t,th.t{width:34%}'
+            . 'tr{page-break-inside:avoid}'
             . 'h2{font-size:16px;margin:26px 0 8px}h2.pb{page-break-before:always}'
             . '.bar{margin:0 0 18px}.bar button{font:inherit;padding:8px 14px;border:1px solid #111;background:#fff;border-radius:8px;cursor:pointer}'
             . '@media print{.bar{display:none}body{padding:0}}'

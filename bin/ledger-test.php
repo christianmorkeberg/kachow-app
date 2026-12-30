@@ -148,6 +148,10 @@ $t1 = App\Support\DataExport::shape(App\Support\DataExport::table(['rows' => $mq
 $page = App\Support\DataExport::html('Regnskabspakke', ['sections' => [['title' => 'A', 'table' => $t1], ['title' => 'B', 'table' => $t1]]], ['Periode' => '2025'], '', 'da');
 check('two titled sections, second starts a new page', substr_count($page, '<h2') === 2 && substr_count($page, 'class="pb"') === 1);
 check('Danish headings in the section', str_contains($page, 'Købsmoms') && str_contains($page, 'Betalt til SKAT'));
+check('thousands separators on the page only', App\Support\DataExport::thousands('1234567,89') === '1.234.567,89' && App\Support\DataExport::thousands('-3456,00') === '-3.456,00' && App\Support\DataExport::thousands('007') === '007' && App\Support\DataExport::thousands('12,5') === '12,5');
+$wide = App\Support\DataExport::html('X', ['sections' => [['title' => 'L', 'table' => ['columns' => ['bilagsnr', 'dato', 'type', 'tekst', 'konto', 'ex_moms', 'moms', 'i_alt', 'bilag', 'status'], 'labels' => ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'],
+    'rows' => [['2026-001', '02-03-2026', 'Udgift', 'En ret lang tekst om en leverandør og noget andet', 'Kontor', '1234,50', '308,60', '1543,10', 'Ja', 'Betalt'], ['I alt', '', '', '', '', '1234,50', '308,60', '1543,10', '', '']], 'total' => null]]]], [], '', 'da');
+check('wide table: small type, amounts right-aligned with separators, text column takes the room, sum row bold', str_contains($wide, 'class="wide"') && str_contains($wide, '<td class="n">1.234,50</td>') && str_contains($wide, 'class="t"') && str_contains($wide, '<tr class="sum">'));
 
 echo "10) LoanPack builds the card from the pieces\n";
 $db->exec("CREATE TABLE user_settings (user_id INT, setting_key TEXT, setting_value TEXT, PRIMARY KEY (user_id, setting_key))");
