@@ -24,6 +24,10 @@ final class LoanPack
     ) {
     }
 
+    /** Said once on the cover / in the header of every export of the pack: which amounts are ex moms and which incl. moms. */
+    public const VAT_BASIS = 'Resultatopgørelsen er ekskl. moms (omsætning og udgifter uden moms; kørselsfradrag er momsfrit). Fakturaer pr. kunde, udestående og balancen er inkl. moms (balancen viser moms som tilgode/gæld). '
+        . 'Fakturaoversigt, saldobalance og kassekladde viser ekskl. moms, moms og inkl. moms hver for sig.';
+
     /** Last full year before March, otherwise this year — the year a bank most likely asks about. */
     public static function defaultYear(): int
     {
@@ -42,15 +46,18 @@ final class LoanPack
         $items   = $this->items->inForce($userId, $asOf);
         $pl      = $this->reports->profitLoss($userId, $from, $to, ($this->mileageDeduction)($userId, $from, $to));
         $balance = $this->sheet->asOf($userId, $asOf, $this->settings->openingBalance($userId), $items);
+        // Every amount says whether it is ex or incl. moms: in the title, the column heading ('labels') or both. Short 'sheet' names are for the Excel tabs.
         $sections = [
-            ['id' => 'result', 'title' => 'Resultatopgørelse ' . $year, 'rows' => $pl],
-            ['id' => 'balance', 'title' => 'Balance pr. ' . Kr::date($asOf), 'rows' => $balance['rows']],
-            ['id' => 'moms', 'title' => 'Moms pr. kvartal ' . $year, 'rows' => $this->reports->momsQuarters($userId, $year)],
-            ['id' => 'customers', 'title' => 'Fakturaer pr. kunde ' . $year, 'rows' => $this->reports->customers($userId, $from, $to)],
-            ['id' => 'invoices', 'title' => 'Fakturaoversigt ' . $year, 'rows' => $this->reports->invoices($userId, $from, $to)],
-            ['id' => 'trial', 'title' => 'Saldobalance ' . $year, 'rows' => $this->ledger->trialBalance($userId, $from, $to)],
-            ['id' => 'ledger', 'title' => 'Kassekladde ' . $year, 'rows' => $this->ledger->table($userId, $from, $to)],
+            ['id' => 'result', 'title' => 'Resultatopgørelse ' . $year . ' (ekskl. moms)', 'sheet' => 'Resultat ' . $year, 'labels' => ['beloeb' => 'Beløb ekskl. moms'], 'rows' => $pl],
+            ['id' => 'balance', 'title' => 'Balance pr. ' . Kr::date($asOf) . ' (inkl. moms)', 'sheet' => 'Balance', 'labels' => ['beloeb' => 'Beløb inkl. moms'], 'rows' => $balance['rows']],
+            ['id' => 'moms', 'title' => 'Moms pr. kvartal ' . $year, 'sheet' => 'Moms pr. kvartal', 'rows' => $this->reports->momsQuarters($userId, $year)],
+            ['id' => 'customers', 'title' => 'Fakturaer pr. kunde ' . $year . ' (inkl. moms)', 'sheet' => 'Kunder', 'labels' => ['faktureret' => 'Faktureret inkl. moms', 'betalt' => 'Betalt inkl. moms', 'udestaaende' => 'Udestående inkl. moms'],
+                'rows' => $this->reports->customers($userId, $from, $to)],
+            ['id' => 'invoices', 'title' => 'Fakturaoversigt ' . $year, 'sheet' => 'Fakturaer', 'rows' => $this->reports->invoices($userId, $from, $to)],
+            ['id' => 'trial', 'title' => 'Saldobalance ' . $year, 'sheet' => 'Saldobalance', 'rows' => $this->ledger->trialBalance($userId, $from, $to)],
+            ['id' => 'ledger', 'title' => 'Kassekladde ' . $year, 'sheet' => 'Kassekladde', 'rows' => $this->ledger->table($userId, $from, $to)],
         ];
+
         $byPost = array_column($pl, 'beloeb', 'post');
         $bal    = array_column($balance['rows'], 'beloeb', 'post');
 
@@ -79,7 +86,7 @@ final class LoanPack
             if ($t === null) {
                 continue;
             }
-            $shaped     = DataExport::shape($t, [], 'da');
+            $shaped     = DataExport::shape($t, ['labels' => $s['labels'] ?? []], 'da');
             $sections[] = ['id' => $s['id'], 'title' => $s['title'], 'columns' => $shaped['columns'], 'labels' => $shaped['labels'], 'rows' => $shaped['rows']];
         }
         $export = static fn (string $format): string => '/api/export.php?spec=' . rawurlencode((string) json_encode(

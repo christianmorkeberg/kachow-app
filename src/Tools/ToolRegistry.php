@@ -270,7 +270,7 @@ final class ToolRegistry
         $registry->register(new UpdateIncome($income, $bookAudit));
         $registry->register(new GetIncome($income, $books, new EntryAttachments()));
         $registry->register(new MarkInvoicePaid($income, $bookAudit));
-        $registry->register(new AddOwnerDraw($ownerDraws, $bookAudit, $books));
+        $registry->register(new AddOwnerDraw($ownerDraws, $bookAudit, $books, $mileage->businessDeduction(...)));
         $registry->register(new GetOwnerDraws($ownerDraws, $books));
         $mapDistance = new MapDistance();
         $registry->register(new SavePlace($places, $locationPoints, $mapDistance));
@@ -300,7 +300,7 @@ final class ToolRegistry
         $registry->register(new GetProfitLoss(new ProfitLoss($income, $receipts, $userSettings, $mileage)));
         $mileageSuggest = new MileageSuggestions($timeline, $places, $mileage, $mapDistance);
         $registry->register(new LogTrip($mileage, $mapDistance, $userSettings));
-        $registry->register(new GetMileage($mileage, $mileageSuggest));
+        $registry->register(new GetMileage($mileage, $mileageSuggest, $ownerDraws));
         $registry->register(new UpdateTrip($mileage));
         $registry->register(new DeleteTrip($mileage));
         $registry->register(new GetDrivingDistance($mapDistance, $userSettings));

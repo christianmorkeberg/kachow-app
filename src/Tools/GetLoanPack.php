@@ -41,9 +41,9 @@ final class GetLoanPack implements Tool
 
         if (!empty($arguments['_export'])) {   // the export: every row of every section
             $p   = $this->pack->build($userId, $year);
-            $key = ['Omsætning' => $p['key']['omsaetning'], 'Resultat før skat' => $p['key']['resultat'], 'Egenkapital' => $p['key']['egenkapital'], 'Udestående fakturaer' => $p['key']['udestaaende']];
+            $key = ['Omsætning (ekskl. moms)' => $p['key']['omsaetning'], 'Resultat før skat (ekskl. moms)' => $p['key']['resultat'], 'Egenkapital' => $p['key']['egenkapital'], 'Udestående fakturaer (inkl. moms)' => $p['key']['udestaaende']];
 
-            return ['periode' => (string) $year, 'aar' => $year, 'key' => $key, 'sections' => $p['sections']];
+            return ['periode' => (string) $year, 'aar' => $year, 'key' => $key, 'momsgrundlag' => LoanPack::VAT_BASIS, 'sections' => $p['sections']];
         }
         $card = $this->pack->card($userId, $year);
 

@@ -158,6 +158,13 @@ check('card kind and year', $card['kind'] === 'loan_pack' && $card['year'] === 2
 check('seven tabs, in order (no budget in the pack)', array_column($card['sections'], 'id') === ['result', 'balance', 'moms', 'customers', 'invoices', 'trial', 'ledger'], json_encode(array_column($card['sections'], 'id')));
 check('key figures', $card['key']['omsaetning'] === '18000,00' && $card['key']['resultat'] === '16300,00' && $card['key']['udestaaende'] === '10000,00', json_encode($card['key']));
 check('download links (PDF and Excel only) carry the year', str_contains($card['pdf_url'], 'format=pdf') && str_contains($card['xlsx_url'], 'format=xlsx') && str_contains(urldecode($card['xlsx_url']), '"year":2025') && !isset($card['csv_url']) && !isset($card['zip_url']));
+$byId = array_column($card['sections'], null, 'id');
+check('every amount says ex or incl. moms: result ex, balance incl., customers incl., invoices/trial/ledger have separate ex / moms / incl. columns',
+    str_contains($byId['result']['title'], 'ekskl. moms') && in_array('Beløb ekskl. moms', $byId['result']['labels'], true)
+    && str_contains($byId['balance']['title'], 'inkl. moms') && in_array('Beløb inkl. moms', $byId['balance']['labels'], true)
+    && str_contains($byId['customers']['title'], 'inkl. moms') && in_array('Faktureret inkl. moms', $byId['customers']['labels'], true) && in_array('Udestående inkl. moms', $byId['customers']['labels'], true)
+    && in_array('Beløb ekskl. moms', $byId['invoices']['labels'], true) && in_array('Beløb inkl. moms', $byId['invoices']['labels'], true) && in_array('Moms', $byId['invoices']['labels'], true)
+    && in_array('Beløb ekskl. moms', $byId['ledger']['labels'], true), json_encode(array_map(static fn (array $x): array => [$x['title'], $x['labels']], $card['sections'])));
 check('balance items in force are listed', count($card['items']) >= 1);
 check('export build has seven sections', count($lp->build(1, 2025)['sections']) === 7);
 

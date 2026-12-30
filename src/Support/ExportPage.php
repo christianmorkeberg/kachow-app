@@ -83,7 +83,7 @@ final class ExportPage
                     'meta' => $cover, 'labels' => $lang === 'da' ? ['Ark', 'Rækker'] : ['Sheet', 'Rows'], 'rows' => [], 'freeze' => false,
                 ]];
                 foreach ($built['sections'] as $sec) {
-                    $sheets[] = ['name' => (string) $sec['title'], 'title' => (string) $sec['title'], 'labels' => $sec['table']['labels'], 'rows' => $sec['table']['rows'], 'total' => $sec['table']['total'] ?? null];
+                    $sheets[] = ['name' => (string) (($sec['sheet'] ?? '') !== '' ? $sec['sheet'] : $sec['title']), 'title' => (string) $sec['title'], 'labels' => $sec['table']['labels'], 'rows' => $sec['table']['rows'], 'total' => $sec['table']['total'] ?? null];
                 }
                 $names = [];
                 foreach (array_slice($sheets, 1) as $sh) {

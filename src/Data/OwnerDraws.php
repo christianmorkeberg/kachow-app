@@ -34,21 +34,51 @@ final class OwnerDraws
     }
 
     /**
-     * Records a drawing. Returns the new id.
+     * Records a drawing. Returns the new id. $kind 'mileage' + a period marks it as kørepenge for that period (needs the 2026-12-30 migration;
+     * without it the drawing is still saved, the period only in the note).
      */
-    public function add(int $userId, float $amount, ?string $date = null, string $currency = 'DKK', ?string $note = null): int
+    public function add(int $userId, float $amount, ?string $date = null, string $currency = 'DKK', ?string $note = null, ?string $kind = null, ?string $from = null, ?string $to = null): int
     {
         $date = $date !== null && trim($date) !== '' ? date('Y-m-d', strtotime($date) ?: time()) : self::today();
         $cur  = strtoupper(mb_substr(trim($currency), 0, 3)) ?: 'DKK';
         $note = $note !== null ? mb_substr(trim($note), 0, 255) : null;
+        $base = [':u' => $userId, ':d' => $date, ':a' => round($amount, 2), ':c' => $cur, ':n' => $note];
 
+        if ($kind !== null) {
+            try {
+                $stmt = $this->db->prepare(
+                    'INSERT INTO owner_draws (user_id, drawn_at, amount, currency, note, kind, period_from, period_to)
+                     VALUES (:u, :d, :a, :c, :n, :k, :pf, :pt)'
+                );
+                $stmt->execute($base + [':k' => $kind, ':pf' => $from, ':pt' => $to]);
+
+                return (int) $this->db->lastInsertId();
+            } catch (\PDOException) {
+                // the columns are not there yet: save it as a plain drawing below
+            }
+        }
         $stmt = $this->db->prepare(
             'INSERT INTO owner_draws (user_id, drawn_at, amount, currency, note)
              VALUES (:u, :d, :a, :c, :n)'
         );
-        $stmt->execute([':u' => $userId, ':d' => $date, ':a' => round($amount, 2), ':c' => $cur, ':n' => $note]);
+        $stmt->execute($base);
 
         return (int) $this->db->lastInsertId();
+    }
+
+    /** Kørepenge (DKK) already drawn for periods inside [from, to]; null when the kind/period columns are not there yet. */
+    public function mileagePaid(int $userId, string $from, string $to): ?float
+    {
+        try {
+            $stmt = $this->db->prepare(
+                "SELECT COALESCE(SUM(amount),0) FROM owner_draws WHERE user_id = :u AND kind = 'mileage' AND currency = 'DKK' AND period_from >= :f AND period_to <= :t"
+            );
+            $stmt->execute([':u' => $userId, ':f' => $from, ':t' => $to]);
+
+            return round((float) $stmt->fetchColumn(), 2);
+        } catch (\PDOException) {
+            return null;
+        }
     }
 
     /** @return array<string, mixed>|null */

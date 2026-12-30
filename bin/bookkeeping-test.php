@@ -159,6 +159,22 @@ check('mark_invoice_paid ok', ($mp['ok'] ?? false) === true);
 $g2 = $getIncome->execute(['period' => 'this_year'], $U);
 check('no outstanding left', ($g2['outstanding'] ?? []) === [], json_encode($g2['outstanding'] ?? []));
 
+echo "\n== 4b. kørepenge: draw for a period ==\n";
+$db->exec("ALTER TABLE owner_draws ADD COLUMN kind TEXT"); $db->exec("ALTER TABLE owner_draws ADD COLUMN period_from TEXT"); $db->exec("ALTER TABLE owner_draws ADD COLUMN period_to TEXT");
+$mil = static fn (int $u, ?string $f, ?string $t): float => $f === '2025-01-01' && $t === '2025-06-30' ? 1234.5 : 0.0;
+$kp = new AddOwnerDraw($draws, $audit, null, $mil);
+check('kørepenge without a period asks for one', isset($kp->execute(['kind' => 'mileage'], $U)['error']));
+$k1 = $kp->execute(['kind' => 'mileage', 'period_from' => '2025-01-01', 'period_to' => '2025-06-30', 'amount' => 1000], $U);
+check('drawn 1000 of 1234.50 → 234.50 left, noted with the period', ($k1['recorded'] ?? false) && money($k1['mileage']['owed_for_period']) === '1234.50' && money($k1['mileage']['left_for_period']) === '234.50' && !isset($k1['warning']), json_encode($k1['mileage'] ?? $k1));
+$k2 = $kp->execute(['kind' => 'mileage', 'period_from' => '2025-01-01', 'period_to' => '2025-06-30'], $U);
+check('no amount = what is left (234.50)', money($k2['mileage']['drawn_now'] ?? 0) === '234.50' && money($k2['mileage']['left_for_period'] ?? 1) === '0.00', json_encode($k2['mileage'] ?? $k2));
+check('a third draw finds nothing owed', isset($kp->execute(['kind' => 'mileage', 'period_from' => '2025-01-01', 'period_to' => '2025-06-30'], $U)['error']));
+check('paid for the year = 1234.50', money($draws->mileagePaid($U, '2025-01-01', '2025-12-31')) === '1234.50');
+check('the period is in the note (ledger / books show it)', str_contains((string) ($draws->summary($U)['items'][0]['note'] ?? ''), 'Kørepenge 01-01-2025 – 30-06-2025'));
+$kp3 = $kp->execute(['kind' => 'mileage', 'period_from' => '2025-01-01', 'period_to' => '2025-06-30', 'amount' => 50], $U);
+check('drawing more than owed is allowed but warned', ($kp3['recorded'] ?? false) && isset($kp3['warning']));
+$db->exec("DELETE FROM owner_draws WHERE kind = 'mileage'");
+
 echo "\n== 5. add_owner_draw (pay myself 15000) — must NOT touch income ==\n";
 $addDraw = new AddOwnerDraw($draws, $audit);
 $d = $addDraw->execute(['amount' => 15000], $U);

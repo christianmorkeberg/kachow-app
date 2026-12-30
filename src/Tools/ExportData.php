@@ -269,13 +269,13 @@ final class ExportData implements Tool
                 if ($t === null || $t['rows'] === []) {
                     continue;
                 }
-                $sections[] = ['title' => (string) $sec['title'], 'table' => DataExport::shape($t, [], (string) ($spec['lang'] ?? 'da'))];
+                $sections[] = ['title' => (string) $sec['title'], 'sheet' => (string) ($sec['sheet'] ?? ''), 'table' => DataExport::shape($t, ['labels' => $sec['labels'] ?? []], (string) ($spec['lang'] ?? 'da'))];
             }
             if ($sections === []) {
                 return ['error' => 'nothing to export for that request'];
             }
 
-            return ['sections' => $sections, 'key' => is_array($result['key'] ?? null) ? $result['key'] : [], 'year' => (int) ($result['aar'] ?? 0), 'meta' => ['Periode' => (string) ($result['periode'] ?? '')], 'summary' => ['rows' => array_sum(array_map(static fn (array $s): int => count($s['table']['rows']), $sections)), 'sections' => count($sections)]];
+            return ['sections' => $sections, 'key' => is_array($result['key'] ?? null) ? $result['key'] : [], 'year' => (int) ($result['aar'] ?? 0), 'meta' => ['Periode' => (string) ($result['periode'] ?? '')] + (isset($result['momsgrundlag']) ? ['Moms' => (string) $result['momsgrundlag']] : []), 'summary' => ['rows' => array_sum(array_map(static fn (array $s): int => count($s['table']['rows']), $sections)), 'sections' => count($sections)]];
         }
 
         $table = DataExport::table($result, null, $spec['columns'] ?? null);
