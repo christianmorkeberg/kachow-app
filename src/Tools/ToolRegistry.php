@@ -290,7 +290,7 @@ final class ToolRegistry
         $balanceItems = new BalanceItems();
         $registry->register(new GetLedger($ledger));
         $registry->register(new GetTrialBalance($ledger));
-        $registry->register(new GetBalanceSheet(new BalanceSheet(), $balanceItems, $userSettings));
+        $registry->register(new GetBalanceSheet(new BalanceSheet(), $balanceItems, $userSettings, $mileage->businessDeduction(...)));
         $registry->register(new SetBalanceItem($balanceItems));
         $loanReports = new LoanReports();
         $registry->register(new GetInvoiceOverview($loanReports));

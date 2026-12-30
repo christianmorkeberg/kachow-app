@@ -152,7 +152,7 @@ check('Danish headings in the section', str_contains($page, 'Købsmoms') && str_
 echo "10) LoanPack builds the card from the pieces\n";
 $db->exec("CREATE TABLE user_settings (user_id INT, setting_key TEXT, setting_value TEXT, PRIMARY KEY (user_id, setting_key))");
 $db->exec("INSERT INTO user_settings VALUES (1, 'cash_opening', '2000')");
-$lp   = new LoanPack($ledger, $lr, $sheet, $items, new UserSettings($db), static fn (int $u, string $f, string $t): float => 500.0);
+$lp   = new LoanPack($ledger, $lr, $sheet, $items, new UserSettings($db), static fn (int $u, ?string $f, ?string $t): float => $t !== null && $t >= '2025-01-01' ? 500.0 : 0.0);   // 500 of driving in 2025, none before
 $card = $lp->card(1, 2025);
 check('card kind and year', $card['kind'] === 'loan_pack' && $card['year'] === 2025);
 check('eight tabs, in order (no budget in the pack)', array_column($card['sections'], 'id') === ['result', 'balance', 'equity', 'moms', 'customers', 'invoices', 'trial', 'ledger'], json_encode(array_column($card['sections'], 'id')));
@@ -166,10 +166,24 @@ check('every amount says ex or incl. moms: result ex, balance incl., customers i
     && in_array('Beløb ekskl. moms', $byId['invoices']['labels'], true) && in_array('Beløb inkl. moms', $byId['invoices']['labels'], true) && in_array('Moms', $byId['invoices']['labels'], true)
     && in_array('Beløb ekskl. moms', $byId['ledger']['labels'], true), json_encode(array_map(static fn (array $x): array => [$x['title'], $x['labels']], $card['sections'])));
 $eq = array_column($byId['equity']['rows'], 1, 0);
-check('equity statement: opening + result + mileage − draws ± … = the balance\'s equity, difference 0,00', ($eq['Difference'] ?? '') === '0,00' && ($eq['Egenkapital i balancen'] ?? 'x') === ($eq['Beregnet egenkapital pr. ' . \App\Support\Kr::date(min('2025-12-31', date('Y-m-d')))] ?? 'y')
-    && ($eq['Årets resultat før skat'] ?? '') === '16300,00' && ($eq['+ Kørselsfradrag (ikke kontant)'] ?? '') === '500,00' && ($eq['− Private hævninger (inkl. kørepenge)'] ?? '') === '-3000,00', json_encode($eq));
+check('equity statement: opening + result − draws ± … = the balance\'s equity, difference 0,00 (the unpaid driving deduction is a debt to the owner, so it nets out)', ($eq['Difference'] ?? '') === '0,00' && ($eq['Egenkapital i balancen'] ?? 'x') === ($eq['Beregnet egenkapital pr. ' . \App\Support\Kr::date(min('2025-12-31', date('Y-m-d')))] ?? 'y')
+    && ($eq['Årets resultat før skat'] ?? '') === '16300,00' && !isset($eq['+ Kørselsfradrag (ikke kontant)']) && ($eq['− Private hævninger'] ?? '') === '-3000,00', json_encode($eq));
+$debt = array_column($byId['balance']['rows'], 2, 1);
+check('the balance shows the undrawn kørepenge (500,00) as a debt to the owner', ($debt['Kørepenge skyldig til ejer'] ?? '') === '500,00', json_encode($debt));
 check('balance items in force are listed', count($card['items']) >= 1);
 check('export build has eight sections', count($lp->build(1, 2025)['sections']) === 8);
+
+echo "10b) kørepenge drawn: pays off the debt to the owner, equity unchanged\n";
+$eqBefore = $sheet->asOf(1, '2025-12-31', 2000.0, [], 500.0)['equity'];   // no hand-entered items, so the bank is the computed one
+$db->exec("ALTER TABLE owner_draws ADD COLUMN kind TEXT"); $db->exec("ALTER TABLE owner_draws ADD COLUMN period_from TEXT"); $db->exec("ALTER TABLE owner_draws ADD COLUMN period_to TEXT");
+$db->exec("INSERT INTO owner_draws (user_id, drawn_at, amount, currency, note, kind, period_from, period_to) VALUES (1, '2025-11-01', 200, 'DKK', 'Kørepenge', 'mileage', '2025-01-01', '2025-06-30')");
+$p2   = $lp->build(1, 2025);
+$rows2 = array_column(array_column($p2['sections'], null, 'id')['balance']['rows'], 'beloeb', 'post');
+$eq2  = array_column(array_column($p2['sections'], null, 'id')['equity']['rows'], 'beloeb', 'post');
+check('debt to the owner is now 300,00 (500 driving − 200 drawn)', ($rows2['Kørepenge skyldig til ejer'] ?? '') === '300,00', json_encode($rows2));
+$eqAfter = $sheet->asOf(1, '2025-12-31', 2000.0, [], 500.0)['equity'];
+check('equity is unchanged by a kørepenge drawing (bank −200, debt −200)', abs($eqAfter - $eqBefore) < 0.005, $eqBefore . ' vs ' . $eqAfter);
+check('and the statement still goes up (kørepenge are not in the drawings line)', ($eq2['Difference'] ?? '') === '0,00' && ($eq2['− Private hævninger'] ?? '') === '-3000,00', json_encode($eq2));
 
 echo "11) udlæg list: owed first, then repaid; per currency; tags on expense rows\n";
 $db->exec("INSERT INTO receipts (user_id,status,vendor,purchased_at,total,vat,currency,paid_privately,reimbursed_at) VALUES

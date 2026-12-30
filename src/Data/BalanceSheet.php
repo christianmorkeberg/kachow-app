@@ -26,9 +26,11 @@ final class BalanceSheet
 
     /**
      * @param list<array{kind:string, label:string, amount:float, as_of:string, note:string}> $items BalanceItems::inForce()
+     * @param float $mileageDeduction the business driving deduction up to $date (Mileage::businessDeduction): it lowers the result without any money leaving, so until the kørepenge are
+     *                                drawn (owner_draws kind 'mileage') it is owed to the owner and shown as a liability
      * @return array{rows:list<array<string,string>>, assets:float, liabilities:float, equity:float, bank_source:string, as_of:string, bank:float, bank_computed:float, items_net:float}
      */
-    public function asOf(int $userId, string $date, float $opening, array $items): array
+    public function asOf(int $userId, string $date, float $opening, array $items, float $mileageDeduction = 0.0): array
     {
         $received = $this->sum('SELECT COALESCE(SUM(total),0) FROM income WHERE user_id=:u AND status=\'booked\' AND currency=\'DKK\' AND paid_at IS NOT NULL AND paid_at <= :d', $userId, $date);
         $spent    = $this->sum('SELECT COALESCE(SUM(total),0) FROM receipts WHERE user_id=:u AND status=\'confirmed\' AND currency=\'DKK\' AND purchased_at <= :d
@@ -46,6 +48,8 @@ final class BalanceSheet
         $momsNet  = round($outVat - $inVat + $momsPaid, 2);   // + = skyldig til SKAT, − = tilgodehavende hos SKAT
         $udlaeg   = $this->sum('SELECT COALESCE(SUM(total),0) FROM receipts WHERE user_id=:u AND status=\'confirmed\' AND currency=\'DKK\' AND paid_privately = 1 AND purchased_at <= :d
                                 AND (reimbursed_at IS NULL OR reimbursed_at > :d2)', $userId, $date, true);
+
+        $mileageOwed = $mileageDeduction > 0 ? round($mileageDeduction - $this->mileageDrawn($userId, $date), 2) : 0.0;
 
         $bank       = $computed;
         $bankSource = 'beregnet ud fra bogføringen og åbningssaldo';
@@ -80,6 +84,9 @@ final class BalanceSheet
         foreach ($assets as $a) {
             $post($a['label'], $a['amount'], $a['note'], $s);
         }
+        if ($mileageOwed < -0.004) {
+            $post('Kørepenge trukket ud over kørselsfradraget', -$mileageOwed, 'tilgode hos virksomheden', $s);
+        }
         $aSum = round($s[0], 2);
         $add('Aktiver', 'Aktiver i alt', $aSum);
 
@@ -93,6 +100,9 @@ final class BalanceSheet
         }
         if ($udlaeg != 0.0) {
             $liabRow('Udlæg skyldig til ejer', $udlaeg, '');
+        }
+        if ($mileageOwed > 0.004) {
+            $liabRow('Kørepenge skyldig til ejer', $mileageOwed, 'kørselsfradrag endnu ikke trukket');
         }
         foreach ($liab as $x) {
             $liabRow($x['label'], $x['amount'], $x['note']);
@@ -109,7 +119,7 @@ final class BalanceSheet
 
     /**
      * What moved equity in a period apart from the result, read straight from the tables (so the equity statement is an independent check on asOf()):
-     * private drawings (DKK) and the bank movements that are not moms (tax, fees, deposits: in − out).
+     * private drawings (DKK, kørepenge excluded) and the bank movements that are not moms (tax, fees, deposits: in − out).
      *
      * @return array{drawn:float, cash_other:float}
      */
@@ -122,10 +132,26 @@ final class BalanceSheet
             return round((float) $stmt->fetchColumn(), 2);
         };
 
+        try {   // kørepenge drawings only pay off the debt to the owner (they do not move equity); without the kind column every drawing counts
+            $plain = $one("SELECT COALESCE(SUM(amount),0) FROM owner_draws WHERE user_id=:u AND currency='DKK' AND (kind IS NULL OR kind <> 'mileage') AND drawn_at BETWEEN :f AND :t");
+        } catch (\PDOException) {
+            $plain = $one("SELECT COALESCE(SUM(amount),0) FROM owner_draws WHERE user_id=:u AND currency='DKK' AND drawn_at BETWEEN :f AND :t");
+        }
+
         return [
-            'drawn'      => $one("SELECT COALESCE(SUM(amount),0) FROM owner_draws WHERE user_id=:u AND currency='DKK' AND drawn_at BETWEEN :f AND :t"),
+            'drawn'      => $plain,
             'cash_other' => $one("SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) FROM cash_entries WHERE user_id=:u AND category<>'moms' AND occurred_at BETWEEN :f AND :t"),
         ];
+    }
+
+    /** Kørepenge drawn up to a date (owner_draws kind 'mileage'); 0 when the kind column is not there yet. */
+    private function mileageDrawn(int $userId, string $date): float
+    {
+        try {
+            return $this->sum("SELECT COALESCE(SUM(amount),0) FROM owner_draws WHERE user_id=:u AND currency='DKK' AND kind='mileage' AND drawn_at <= :d", $userId, $date);
+        } catch (\PDOException) {
+            return 0.0;
+        }
     }
 
     private function sum(string $sql, int $userId, string $date, bool $twice = false): float

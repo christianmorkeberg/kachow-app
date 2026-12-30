@@ -46,7 +46,7 @@ final class LoanPack
         $items   = $this->items->inForce($userId, $asOf);
         $mileage = (float) ($this->mileageDeduction)($userId, $from, $to);
         $pl      = $this->reports->profitLoss($userId, $from, $to, $mileage);
-        $balance = $this->sheet->asOf($userId, $asOf, $this->settings->openingBalance($userId), $items);
+        $balance = $this->sheet->asOf($userId, $asOf, $this->settings->openingBalance($userId), $items, (float) ($this->mileageDeduction)($userId, null, $asOf));
         // Every amount says whether it is ex or incl. moms: in the title, the column heading ('labels') or both. Short 'sheet' names are for the Excel tabs.
         $sections = [
             ['id' => 'result', 'title' => 'Resultatopgørelse ' . $year . ' (ekskl. moms)', 'sheet' => 'Resultat ' . $year, 'labels' => ['beloeb' => 'Beløb ekskl. moms'], 'rows' => $pl],
@@ -76,7 +76,7 @@ final class LoanPack
     }
 
     /**
-     * Egenkapitalopgørelse / afstemning: equity at 1 January + the year's result + what moved equity without touching the result = equity at the date; compared with the
+     * Egenkapitalopgørelse / afstemning: equity at 1 January + the year's result + what moved equity without touching the result (kørselsfradraget is a debt to the owner in the balance, so it nets out) = equity at the date; compared with the
      * equity the balance sheet shows. Opening and closing come from the balance (asOf), every movement straight from the tables, so a non-zero difference is a real
      * inconsistency. Moms never moves equity (it is owed or owed back); the lines are ex moms.
      *
@@ -89,22 +89,21 @@ final class LoanPack
         $from   = $year . '-01-01';
         $prev   = date('Y-m-d', (int) strtotime($from . ' -1 day'));
         $opening = $this->settings->openingBalance($userId);
-        $before = $this->sheet->asOf($userId, $prev, $opening, $this->items->inForce($userId, $prev));
+        $before = $this->sheet->asOf($userId, $prev, $opening, $this->items->inForce($userId, $prev), (float) ($this->mileageDeduction)($userId, null, $prev));
         $mv     = $this->sheet->movements($userId, $from, $asOf);
         $profit = (float) str_replace(',', '.', (string) (array_column($pl, 'beloeb', 'post')['Resultat før skat'] ?? '0'));
         // hand-entered assets / debts and a stated bank balance move equity too (they are not in any table the books keep): their change over the year
         $manual = static fn (array $b): float => round($b['items_net'] + $b['bank'] - $b['bank_computed'], 2);
         $manualMove = round($manual($balance) - $manual($before), 2);
 
-        $calc = round($before['equity'] + $profit + $mileage - $mv['drawn'] + $mv['cash_other'] + $manualMove, 2);
+        $calc = round($before['equity'] + $profit - $mv['drawn'] + $mv['cash_other'] + $manualMove, 2);
         $diff = round($balance['equity'] - $calc, 2);
         $row  = static fn (string $post, float $v, string $note = ''): array => ['post' => $post, 'beloeb' => Kr::amount($v), 'note' => $note];
 
         return [
             $row('Egenkapital 1. januar', $before['equity'], 'balancen pr. ' . Kr::date($prev)),
             $row('Årets resultat før skat', $profit, 'resultatopgørelsen'),
-            $row('+ Kørselsfradrag (ikke kontant)', $mileage, 'trækker resultatet ned, men ingen penge er gået ud — står ikke i balancen'),
-            $row('− Private hævninger (inkl. kørepenge)', -$mv['drawn'], ''),
+            $row('− Private hævninger', -$mv['drawn'], 'uden kørepenge: dem betaler du gælden til ejer med, så de flytter ikke egenkapitalen'),
             $row('± Bankposteringer uden moms', $mv['cash_other'], 'skat, gebyrer, indskud'),
             $row('± Håndterede poster og oplyst banksaldo', $manualMove, 'udstyr, lån, oplyst bank — ændring i året'),
             $row('Beregnet egenkapital pr. ' . Kr::date($asOf), $calc),

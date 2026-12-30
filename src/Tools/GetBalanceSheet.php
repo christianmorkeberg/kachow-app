@@ -13,7 +13,7 @@ use DateTimeZone;
 /** Tool: the status / balance sheet pr. a date, in Danish. */
 final class GetBalanceSheet implements Tool
 {
-    public function __construct(private BalanceSheet $sheet, private BalanceItems $items, private UserSettings $settings)
+    public function __construct(private BalanceSheet $sheet, private BalanceItems $items, private UserSettings $settings, private ?\Closure $mileageDeduction = null)
     {
     }
 
@@ -41,7 +41,7 @@ final class GetBalanceSheet implements Tool
         $date = (string) ($arguments['as_of'] ?? '');
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : (new DateTimeImmutable('now', new DateTimeZone('Europe/Copenhagen')))->format('Y-m-d');
         $items = $this->items->inForce($userId, $date);
-        $r     = $this->sheet->asOf($userId, $date, $this->settings->openingBalance($userId), $items);
+        $r     = $this->sheet->asOf($userId, $date, $this->settings->openingBalance($userId), $items, $this->mileageDeduction !== null ? (float) ($this->mileageDeduction)($userId, null, $date) : 0.0);
 
         return [
             'pr_dato' => $date, 'aktiver' => $r['assets'], 'gaeld' => $r['liabilities'], 'egenkapital' => $r['equity'], 'bank' => $r['bank_source'],
